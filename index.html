@@ -1,0 +1,2112 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KESCO Solar AI — Bill Reader & Analytics</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'] }
+        }
+      }
+    };
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/lucide.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.47.10/dist/umd/supabase.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+    .tab-active {
+      background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%);
+      color: #0b0f19;
+      font-weight: 600;
+      box-shadow: 0 2px 10px rgba(245, 158, 11, 0.25);
+    }
+    .drop-active {
+      border-color: #f59e0b !important;
+      background-color: rgba(245, 158, 11, 0.1) !important;
+    }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    input[type="number"] { -moz-appearance: textfield; }
+    @keyframes shimmer {
+      0% { background-position: -200% 0; }
+      100% { background-position: 200% 0; }
+    }
+    .ai-shimmer {
+      background: linear-gradient(90deg, rgba(245,158,11,0.08) 25%, rgba(245,158,11,0.22) 50%, rgba(245,158,11,0.08) 75%);
+      background-size: 200% 100%;
+      animation: shimmer 1.6s infinite linear;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-[#090d16] dark:text-slate-100 min-h-screen transition-colors duration-200">
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm"></div>
+
+  <!-- Confirmation Modal -->
+  <div id="confirm-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+    <div class="bg-white dark:bg-[#111827] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 max-w-md w-full p-6">
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-full bg-rose-500/10 text-rose-500 flex items-center justify-center shrink-0">
+          <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h3 id="confirm-title" class="text-base font-semibold text-slate-900 dark:text-white">Confirm action</h3>
+          <p id="confirm-message" class="text-sm text-slate-600 dark:text-slate-400 mt-1">Are you sure you want to proceed?</p>
+        </div>
+      </div>
+      <div class="flex justify-end gap-2 mt-6">
+        <button id="confirm-cancel-btn" type="button" class="px-4 py-2 text-sm font-medium text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-xl transition">Cancel</button>
+        <button id="confirm-ok-btn" type="button" class="px-4 py-2 text-sm font-medium text-white bg-rose-600 hover:bg-rose-700 rounded-xl transition">Confirm</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- AI Settings Modal -->
+  <div id="ai-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+    <div class="bg-white dark:bg-[#111827] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 max-w-lg w-full overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 flex items-center justify-center">
+            <i data-lucide="sparkles" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-slate-900 dark:text-white">Gemini AI Settings</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Stored locally in your browser only</p>
+          </div>
+        </div>
+        <button id="ai-modal-close" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-6 space-y-4">
+        <div>
+          <label for="ai-api-key" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Gemini API Key</label>
+          <div class="relative">
+            <input id="ai-api-key" type="password" placeholder="AIzaSy..." class="w-full pr-10 pl-3.5 py-2.5 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 text-slate-900 dark:text-white font-mono">
+            <button id="toggle-key-vis" type="button" class="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200">
+              <i data-lucide="eye" class="w-4 h-4"></i>
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">Create a free key at <span class="font-mono text-amber-600 dark:text-amber-400">aistudio.google.com</span>. Note: Jio Gemini Pro covers the consumer app, not API billing—use <strong>gemini-3.5-flash-lite</strong> on AI Studio's Free Tier for PDF & photo reading.</p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label for="ai-model-select" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Model</label>
+            <select id="ai-model-select" class="w-full px-3 py-2.5 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 text-slate-900 dark:text-white">
+              <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Recommended · Free Tier)</option>
+              <option value="gemini-3.6-flash">gemini-3.6-flash (Balanced Multimodal)</option>
+              <option value="gemini-3.8-flash">gemini-3.8-flash (Latest 3.x Flash)</option>
+              <option value="gemini-3.1-flash-lite">gemini-3.1-flash-lite (Fast Lite)</option>
+              <option value="custom">Custom Model ID…</option>
+            </select>
+            <input id="ai-custom-model" type="text" placeholder="e.g. gemini-4-hydrogen" class="hidden mt-2 w-full px-3 py-2 text-xs font-mono bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 text-slate-900 dark:text-white">
+          </div>
+          <div class="flex flex-col justify-end">
+            <label class="flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer">
+              <input id="ai-auto-save" type="checkbox" class="w-4 h-4 rounded accent-amber-500">
+              <span class="text-xs font-medium text-slate-700 dark:text-slate-300">Auto-update monthly table</span>
+            </label>
+          </div>
+        </div>
+
+        <div id="ai-key-status" class="hidden text-xs rounded-xl px-3.5 py-2.5 border"></div>
+      </div>
+
+      <div class="px-6 py-4 bg-slate-50 dark:bg-slate-900/60 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+        <button id="ai-clear-key-btn" type="button" class="text-xs font-medium text-rose-500 hover:text-rose-400">Remove Key</button>
+        <div class="flex gap-2">
+          <button id="ai-modal-cancel" type="button" class="px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-700 transition">Close</button>
+          <button id="ai-save-settings-btn" type="button" class="px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-500 hover:bg-amber-400 rounded-xl transition">Save Settings</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Cloud Sync Auth Modal -->
+  <div id="auth-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+    <div class="bg-white dark:bg-[#111827] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 max-w-md w-full overflow-hidden">
+      <div class="px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-9 h-9 rounded-xl bg-emerald-500/15 text-emerald-500 border border-emerald-500/30 flex items-center justify-center">
+            <i data-lucide="cloud" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-base font-bold text-slate-900 dark:text-white">Cloud Sync Login</h3>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Sync bills & PDFs live across laptop & phone</p>
+          </div>
+        </div>
+        <button id="auth-modal-close" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Signed-out view -->
+      <form id="auth-form" class="p-6 space-y-4">
+        <div class="grid grid-cols-2 gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-xl">
+          <button type="button" id="auth-mode-signin" class="py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm">Sign In</button>
+          <button type="button" id="auth-mode-signup" class="py-1.5 text-xs font-semibold rounded-lg text-slate-500 dark:text-slate-400">Create Account</button>
+        </div>
+        <div>
+          <label for="auth-email" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Email</label>
+          <input id="auth-email" type="email" required placeholder="you@example.com" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-white">
+        </div>
+        <div>
+          <label for="auth-password" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Password</label>
+          <input id="auth-password" type="password" required minlength="6" placeholder="Min 6 characters" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 text-slate-900 dark:text-white">
+        </div>
+        <div id="auth-error-msg" class="hidden text-xs rounded-xl px-3 py-2 bg-rose-500/10 border border-rose-500/30 text-rose-500"></div>
+        <button id="auth-submit-btn" type="submit" class="w-full py-2.5 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm rounded-xl transition">Sign In & Sync</button>
+        <p id="auth-config-note" class="hidden text-[11px] text-amber-600 dark:text-amber-400 text-center">Supabase env vars are not configured yet on Vercel. Set SUPABASE_URL & SUPABASE_ANON_KEY.</p>
+      </form>
+
+      <!-- Signed-in view -->
+      <div id="auth-signedin-view" class="hidden p-6 space-y-4">
+        <div class="rounded-xl bg-emerald-500/10 border border-emerald-500/25 p-4 flex items-center gap-3">
+          <div class="w-9 h-9 rounded-full bg-emerald-500 text-slate-950 font-bold flex items-center justify-center text-sm" id="auth-avatar">U</div>
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-emerald-600 dark:text-emerald-400">Live Sync Active</div>
+            <div id="auth-user-email" class="text-sm font-medium text-slate-900 dark:text-white truncate"></div>
+          </div>
+        </div>
+        <p class="text-xs text-slate-500 dark:text-slate-400">Any bill or PDF uploaded here syncs automatically to every device signed into this account.</p>
+        <div class="flex gap-2">
+          <button id="auth-force-sync-btn" type="button" class="flex-1 py-2 text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-white rounded-xl transition">Sync Now</button>
+          <button id="auth-signout-btn" type="button" class="flex-1 py-2 text-xs font-semibold bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 border border-rose-500/30 rounded-xl transition">Sign Out</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Header -->
+  <header class="bg-white/90 dark:bg-[#0d1322]/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800/80 sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 via-amber-500 to-orange-600 text-slate-950 flex items-center justify-center shadow-lg shadow-amber-500/20">
+          <i data-lucide="sun" class="w-5 h-5 stroke-[2.25]"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-white leading-tight">KESCO Solar AI</h1>
+            <span class="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+              <i data-lucide="sparkles" class="w-2.5 h-2.5"></i>Gemini
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400">Kanpur Net-Metering Reader, Analyzer & Tracker</p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2 flex-wrap">
+        <nav class="flex items-center gap-1 bg-slate-100 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 p-1 rounded-xl" role="tablist">
+          <button type="button" data-tab="dashboard" class="nav-tab tab-active px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap transition flex items-center gap-1.5">
+            <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+            <span>Dashboard</span>
+          </button>
+          <button type="button" data-tab="upload" class="nav-tab px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap transition flex items-center gap-1.5">
+            <i data-lucide="sparkles" class="w-4 h-4"></i>
+            <span>AI Scan Bill</span>
+          </button>
+          <button type="button" data-tab="tariff" class="nav-tab px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap transition flex items-center gap-1.5">
+            <i data-lucide="calculator" class="w-4 h-4"></i>
+            <span>Tariff Checker</span>
+          </button>
+        </nav>
+
+        <button id="open-auth-btn" type="button" class="px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-emerald-500/50 transition flex items-center gap-1.5" title="Cloud Sync Login">
+          <span id="sync-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+          <span id="sync-label" class="hidden sm:inline">Sign In</span>
+        </button>
+
+        <button id="open-ai-settings-btn" type="button" class="px-3 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-amber-500/50 transition flex items-center gap-1.5" title="Configure Gemini API Key">
+          <span id="ai-status-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+          <span class="hidden sm:inline" id="ai-status-label">AI Setup</span>
+        </button>
+
+        <button id="theme-toggle-btn" type="button" class="p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-amber-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition" title="Toggle Dark / Light Mode">
+          <i id="theme-icon" data-lucide="sun" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- Demo Banner -->
+    <div id="demo-banner" class="hidden bg-amber-500/10 border border-amber-500/25 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 text-xs sm:text-sm text-amber-800 dark:text-amber-200">
+        <i data-lucide="info" class="w-4 h-4 text-amber-500 shrink-0"></i>
+        <span>Showing <strong>sample demo bills</strong>. Upload your real KESCO PDF or photo in <strong>AI Scan Bill</strong> (or clear the demo data anytime).</span>
+      </div>
+      <button id="clear-demo-btn" type="button" class="text-xs font-semibold px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 transition whitespace-nowrap">
+        Clear Demo Data
+      </button>
+    </div>
+
+    <!-- TAB 1: DASHBOARD -->
+    <section id="tab-dashboard" class="space-y-6">
+      <!-- KPI Cards -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div class="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Latest Net Exchange</span>
+            <span class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center"><i data-lucide="arrow-left-right" class="w-4 h-4"></i></span>
+          </div>
+          <div id="kpi-net" class="text-2xl font-bold text-slate-900 dark:text-white mt-2">0 kWh</div>
+          <div id="kpi-net-sub" class="text-xs text-slate-500 dark:text-slate-400 mt-1">No bills logged</div>
+        </div>
+
+        <div class="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-semibold text-blue-600 dark:text-blue-400 uppercase tracking-wider">Total Imported</span>
+            <span class="w-8 h-8 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center"><i data-lucide="zap" class="w-4 h-4"></i></span>
+          </div>
+          <div id="kpi-import" class="text-2xl font-bold text-slate-900 dark:text-white mt-2">0 kWh</div>
+          <div id="kpi-import-sub" class="text-xs text-slate-500 dark:text-slate-400 mt-1">From KESCO grid</div>
+        </div>
+
+        <div class="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-semibold text-amber-600 dark:text-amber-400 uppercase tracking-wider">Solar Exported</span>
+            <span class="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center"><i data-lucide="sun" class="w-4 h-4"></i></span>
+          </div>
+          <div id="kpi-export" class="text-2xl font-bold text-slate-900 dark:text-white mt-2">0 kWh</div>
+          <div id="kpi-export-sub" class="text-xs text-slate-500 dark:text-slate-400 mt-1">Sent to KESCO grid</div>
+        </div>
+
+        <div class="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 uppercase tracking-wider">Carry-Forward Bank</span>
+            <span class="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center"><i data-lucide="battery-charging" class="w-4 h-4"></i></span>
+          </div>
+          <div id="kpi-bank" class="text-2xl font-bold text-slate-900 dark:text-white mt-2">0 kWh</div>
+          <div id="kpi-bank-sub" class="text-xs text-slate-500 dark:text-slate-400 mt-1">Cumulative surplus credit</div>
+        </div>
+
+        <div class="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] font-semibold text-slate-600 dark:text-slate-300 uppercase tracking-wider">Total Bill Paid</span>
+            <span class="w-8 h-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-center"><i data-lucide="indian-rupee" class="w-4 h-4"></i></span>
+          </div>
+          <div id="kpi-bill" class="text-2xl font-bold text-slate-900 dark:text-white mt-2">₹0</div>
+          <div id="kpi-bill-sub" class="text-xs text-slate-500 dark:text-slate-400 mt-1">Across 0 bills</div>
+        </div>
+      </div>
+
+      <!-- AI Portfolio Analyst Card -->
+      <div class="bg-gradient-to-br from-amber-500/10 via-white to-blue-500/5 dark:from-[#161c2e] dark:via-[#111827] dark:to-[#0f172a] rounded-2xl border border-amber-500/25 p-5 shadow-sm">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 flex items-center justify-center shrink-0">
+              <i data-lucide="brain-circuit" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h2 class="text-sm sm:text-base font-bold text-slate-900 dark:text-white">Gemini Monthly Solar Analyst</h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Analyze trends, spot billing anomalies, and check your UP net-metering rollover credits</p>
+            </div>
+          </div>
+          <button id="run-portfolio-ai-btn" type="button" class="px-4 py-2 text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl transition flex items-center gap-1.5 shadow-sm">
+            <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+            <span>Analyze All Months</span>
+          </button>
+        </div>
+        <div id="portfolio-ai-output" class="hidden mt-4 pt-4 border-t border-slate-200 dark:border-slate-800 text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed space-y-2"></div>
+      </div>
+
+      <!-- Charts -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h2 class="text-base font-semibold text-slate-900 dark:text-white">Grid Import vs Solar Export</h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Monthly bi-directional meter units (kWh)</p>
+            </div>
+            <div class="flex items-center gap-3 text-xs">
+              <span class="flex items-center gap-1.5 text-slate-600 dark:text-slate-300"><span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span>Import</span>
+              <span class="flex items-center gap-1.5 text-slate-600 dark:text-slate-300"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>Export</span>
+            </div>
+          </div>
+          <div class="relative h-72">
+            <canvas id="energyChart"></canvas>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm">
+          <div class="flex items-center justify-between mb-4">
+            <div>
+              <h2 class="text-base font-semibold text-slate-900 dark:text-white">Bill Amount & Net Exchange</h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Monthly payable bill (₹) vs net exchange (kWh)</p>
+            </div>
+            <div class="flex items-center gap-3 text-xs">
+              <span class="flex items-center gap-1.5 text-slate-600 dark:text-slate-300"><span class="w-2.5 h-2.5 rounded-full bg-indigo-400"></span>Bill (₹)</span>
+              <span class="flex items-center gap-1.5 text-slate-600 dark:text-slate-300"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>Net (kWh)</span>
+            </div>
+          </div>
+          <div class="relative h-72">
+            <canvas id="billChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Ledger Table -->
+      <div class="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+        <div class="p-4 sm:p-5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-semibold text-slate-900 dark:text-white">Monthly Bill Ledger</h2>
+            <p class="text-xs text-slate-500 dark:text-slate-400">Auto-updated by Gemini AI when scanning bills — initial/final readings, net exchange & amount</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="relative">
+              <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2"></i>
+              <input id="search-input" type="text" placeholder="Filter month or acct..." class="pl-9 pr-3 py-1.5 text-xs sm:text-sm border border-slate-200 dark:border-slate-700 rounded-xl bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500 w-44 sm:w-52">
+            </div>
+            <button id="export-csv-btn" type="button" class="px-3 py-1.5 text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl flex items-center gap-1.5 transition">
+              <i data-lucide="download" class="w-3.5 h-3.5"></i>CSV
+            </button>
+            <button id="export-json-btn" type="button" class="px-3 py-1.5 text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl flex items-center gap-1.5 transition">
+              <i data-lucide="save" class="w-3.5 h-3.5"></i>Backup
+            </button>
+            <label class="px-3 py-1.5 text-xs font-medium bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 rounded-xl flex items-center gap-1.5 transition cursor-pointer">
+              <i data-lucide="upload" class="w-3.5 h-3.5"></i>Restore
+              <input id="import-json-input" type="file" accept=".json" class="hidden">
+            </label>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 dark:bg-slate-900/70 border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                <th class="px-4 py-3 cursor-pointer hover:text-slate-900 dark:hover:text-white select-none" data-sort="month">Month <span class="sort-icon"></span></th>
+                <th class="px-4 py-3">Grid Import (Init → Final)</th>
+                <th class="px-4 py-3 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white select-none" data-sort="importUnits">Imported <span class="sort-icon"></span></th>
+                <th class="px-4 py-3">Solar Export (Init → Final)</th>
+                <th class="px-4 py-3 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white select-none" data-sort="exportUnits">Exported <span class="sort-icon"></span></th>
+                <th class="px-4 py-3 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white select-none" data-sort="netExchange">Net Exchange <span class="sort-icon"></span></th>
+                <th class="px-4 py-3 text-right cursor-pointer hover:text-slate-900 dark:hover:text-white select-none" data-sort="billAmount">Bill Amount <span class="sort-icon"></span></th>
+                <th class="px-4 py-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="ledger-tbody" class="divide-y divide-slate-100 dark:divide-slate-800/70"></tbody>
+          </table>
+        </div>
+        <div id="empty-state" class="hidden py-12 px-4 text-center">
+          <div class="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mx-auto mb-3">
+            <i data-lucide="file-text" class="w-6 h-6"></i>
+          </div>
+          <h3 class="text-sm font-semibold text-slate-900 dark:text-white">No bills saved yet</h3>
+          <p class="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm mx-auto">Upload a KESCO PDF or photo in AI Scan Bill to extract your meter readings and automatically populate this table.</p>
+          <button id="empty-add-btn" type="button" class="mt-4 px-4 py-2 text-sm font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 rounded-xl transition">
+            Scan Your First Bill
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: AI SCAN / ADD BILL -->
+    <section id="tab-upload" class="hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Left: Upload / Gemini Engine -->
+        <div class="lg:col-span-5 space-y-5">
+          <div class="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <h2 class="text-base font-bold text-slate-900 dark:text-white">1. Upload KESCO Bill (PDF / Photo)</h2>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Gemini AI reads digital PDFs, scanned bills, and phone photos directly.</p>
+              </div>
+              <button id="quick-ai-key-btn" type="button" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 whitespace-nowrap hover:bg-amber-500/25 transition">
+                API Key
+              </button>
+            </div>
+
+            <div id="drop-zone" class="border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-2xl p-6 text-center transition cursor-pointer hover:border-amber-500/70 hover:bg-amber-500/5">
+              <div class="w-12 h-12 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto mb-3">
+                <i data-lucide="scan-text" class="w-6 h-6"></i>
+              </div>
+              <p class="text-sm font-semibold text-slate-800 dark:text-white">Drop KESCO PDF, PNG, JPG, or TXT</p>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Works with digital bills & printed photo scans</p>
+              <input id="file-input" type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.txt" class="hidden">
+            </div>
+
+            <div id="parse-status" class="hidden text-xs rounded-xl px-3.5 py-2.5 flex items-center gap-2 border"></div>
+
+            <!-- Selected File Action -->
+            <div id="ai-progress-box" class="hidden rounded-xl p-3.5 border border-amber-500/30 ai-shimmer flex items-center gap-3 text-xs font-medium text-amber-800 dark:text-amber-200">
+              <i data-lucide="loader-2" class="w-4 h-4 animate-spin text-amber-500 shrink-0"></i>
+              <span id="ai-progress-text">Gemini AI is reading meter readings & analyzing your bill...</span>
+            </div>
+
+            <div class="border-t border-slate-200 dark:border-slate-800 pt-4 space-y-2.5">
+              <div class="flex items-center justify-between">
+                <label for="raw-text-input" class="text-[11px] font-semibold text-slate-600 dark:text-slate-400 uppercase tracking-wider">Or Paste Bill Text</label>
+                <button id="load-sample-text-btn" type="button" class="text-xs font-medium text-amber-600 dark:text-amber-400 hover:underline">
+                  Load Sample Bill Text
+                </button>
+              </div>
+              <textarea id="raw-text-input" rows="7" placeholder="Paste text from your KESCO PDF, portal, or WhatsApp bill..." class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500 p-3 text-xs font-mono text-slate-800 dark:text-slate-200"></textarea>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button id="ai-parse-text-btn" type="button" class="py-2.5 px-3 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 text-xs font-bold rounded-xl transition flex items-center justify-center gap-1.5 shadow-sm">
+                  <i data-lucide="sparkles" class="w-4 h-4"></i>
+                  Gemini AI Extract
+                </button>
+                <button id="parse-text-btn" type="button" class="py-2.5 px-3 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold rounded-xl transition flex items-center justify-center gap-1.5">
+                  <i data-lucide="cpu" class="w-4 h-4"></i>
+                  Local Quick Parse
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Per-Bill AI Analysis Box -->
+          <div id="bill-ai-analysis-card" class="hidden bg-white dark:bg-[#111827] rounded-2xl border border-amber-500/30 p-5 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <i data-lucide="sparkles" class="w-4 h-4 text-amber-500"></i>
+                Gemini Bill Analysis
+              </h3>
+              <span id="bill-ai-confidence" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">High Confidence</span>
+            </div>
+            <p id="bill-ai-summary" class="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed"></p>
+            <ul id="bill-ai-flags" class="space-y-1.5 text-xs text-slate-600 dark:text-slate-400"></ul>
+          </div>
+        </div>
+
+        <!-- Right: Review & Save Form -->
+        <div class="lg:col-span-7">
+          <form id="bill-form" class="bg-white dark:bg-[#111827] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-5">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div>
+                <h2 id="form-heading" class="text-base font-bold text-slate-900 dark:text-white">2. Review & Save Extracted Data</h2>
+                <p class="text-xs text-slate-500 dark:text-slate-400">Auto-populated by Gemini AI (or editable manually). Updates monthly ledger & charts.</p>
+              </div>
+              <button id="reset-form-btn" type="button" class="text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white px-2.5 py-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                Clear Form
+              </button>
+            </div>
+
+            <input type="hidden" id="field-id">
+            <input type="hidden" id="field-source" value="manual">
+
+            <!-- Bill Meta -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div>
+                <label for="field-month" class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Billing Month <span class="text-rose-500">*</span></label>
+                <input id="field-month" type="month" required class="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+              </div>
+              <div>
+                <label for="field-consumer-id" class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Account / Consumer ID</label>
+                <input id="field-consumer-id" type="text" placeholder="10-digit KESCO ID" class="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+              </div>
+              <div>
+                <label for="field-due-date" class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Due Date</label>
+                <input id="field-due-date" type="date" class="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+              </div>
+            </div>
+
+            <!-- Import & Export Boxes -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div class="rounded-2xl bg-blue-50/70 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/25 p-4 space-y-3">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold text-blue-700 dark:text-blue-400 uppercase tracking-wide flex items-center gap-1.5">
+                    <i data-lucide="zap" class="w-3.5 h-3.5"></i>Grid Import
+                  </span>
+                  <span id="badge-import" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-500/30">Manual</span>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label for="field-imp-init" class="block text-[11px] font-medium text-blue-900 dark:text-blue-200 mb-1">Initial Reading</label>
+                    <input id="field-imp-init" type="number" step="0.01" placeholder="0" class="w-full px-3 py-2 text-sm bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-500/30 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                  </div>
+                  <div>
+                    <label for="field-imp-final" class="block text-[11px] font-medium text-blue-900 dark:text-blue-200 mb-1">Final Reading</label>
+                    <input id="field-imp-final" type="number" step="0.01" placeholder="0" class="w-full px-3 py-2 text-sm bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-500/30 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                  </div>
+                </div>
+                <div>
+                  <label for="field-imp-units" class="block text-[11px] font-medium text-blue-900 dark:text-blue-200 mb-1">Imported Units (kWh)</label>
+                  <input id="field-imp-units" type="number" step="0.01" required placeholder="Auto = Final − Initial" class="w-full px-3 py-2 text-sm font-bold bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-500/30 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+                </div>
+              </div>
+
+              <div class="rounded-2xl bg-amber-50/70 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/25 p-4 space-y-3">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wide flex items-center gap-1.5">
+                    <i data-lucide="sun" class="w-3.5 h-3.5"></i>Solar Export
+                  </span>
+                  <span id="badge-export" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white dark:bg-slate-900 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-500/30">Manual</span>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label for="field-exp-init" class="block text-[11px] font-medium text-amber-900 dark:text-amber-200 mb-1">Initial Reading</label>
+                    <input id="field-exp-init" type="number" step="0.01" placeholder="0" class="w-full px-3 py-2 text-sm bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-500/30 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+                  </div>
+                  <div>
+                    <label for="field-exp-final" class="block text-[11px] font-medium text-amber-900 dark:text-amber-200 mb-1">Final Reading</label>
+                    <input id="field-exp-final" type="number" step="0.01" placeholder="0" class="w-full px-3 py-2 text-sm bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-500/30 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+                  </div>
+                </div>
+                <div>
+                  <label for="field-exp-units" class="block text-[11px] font-medium text-amber-900 dark:text-amber-200 mb-1">Exported Units (kWh)</label>
+                  <input id="field-exp-units" type="number" step="0.01" required placeholder="Auto = Final − Initial" class="w-full px-3 py-2 text-sm font-bold bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-500/30 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+                </div>
+              </div>
+            </div>
+
+            <!-- Live Net Exchange Summary -->
+            <div id="net-preview-box" class="rounded-2xl bg-slate-900 dark:bg-slate-950 border border-slate-800 text-white p-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div class="text-[11px] text-slate-400 uppercase tracking-wider font-medium">Calculated Net Exchange (Import − Export)</div>
+                <div id="preview-net-value" class="text-2xl font-bold mt-0.5">0.00 kWh</div>
+              </div>
+              <div id="preview-net-pill" class="px-3 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-300">Balanced</div>
+            </div>
+
+            <!-- Bill Amount & Notes -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label for="field-bill-amount" class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Total Bill Amount (₹) <span class="text-rose-500">*</span></label>
+                <input id="field-bill-amount" type="number" step="0.01" required placeholder="e.g. 640" class="w-full px-3 py-2 text-sm font-bold bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+              </div>
+              <div>
+                <label for="field-fixed-charge" class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Fixed / Demand Charge (₹, optional)</label>
+                <input id="field-fixed-charge" type="number" step="0.01" placeholder="e.g. 440" class="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+              </div>
+            </div>
+
+            <div>
+              <label for="field-notes" class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Notes / AI Insight</label>
+              <input id="field-notes" type="text" placeholder="e.g. Rollover credit adjusted, electricity duty included" class="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+            </div>
+
+            <div class="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button type="submit" class="px-6 py-2.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold text-sm rounded-xl transition flex items-center gap-2 shadow-sm">
+                <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+                <span id="submit-btn-label">Save to Monthly Log</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: TARIFF CHECKER -->
+    <section id="tab-tariff" class="hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-5 bg-white dark:bg-[#111827] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-sm space-y-4">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-slate-900 dark:text-white">KESCO LMV-1 Urban Bill Checker</h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">UPERC FY 2026-27 domestic slab rates for Kanpur Nagar</p>
+            </div>
+            <button id="use-latest-btn" type="button" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 whitespace-nowrap transition">
+              Use Latest Bill
+            </button>
+          </div>
+
+          <div class="space-y-3">
+            <div>
+              <label for="calc-load" class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Sanctioned Load (kW)</label>
+              <input id="calc-load" type="number" min="1" max="50" step="1" value="4" class="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+              <p class="text-[11px] text-slate-400 mt-1">Fixed charge: ₹110 per kW / month</p>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="calc-import" class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Imported (kWh)</label>
+                <input id="calc-import" type="number" min="0" step="1" value="480" class="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+              </div>
+              <div>
+                <label for="calc-export" class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Solar Export (kWh)</label>
+                <input id="calc-export" type="number" min="0" step="1" value="310" class="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+              </div>
+            </div>
+
+            <div>
+              <label for="calc-actual" class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">Actual Bill Shown by KESCO (₹, optional)</label>
+              <input id="calc-actual" type="number" min="0" step="0.01" placeholder="Enter bill amount to compare" class="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500">
+            </div>
+          </div>
+
+          <div class="bg-slate-50 dark:bg-slate-900/80 rounded-xl p-3.5 text-xs text-slate-600 dark:text-slate-400 space-y-1.5 border border-slate-200 dark:border-slate-800">
+            <div class="font-semibold text-slate-800 dark:text-slate-200 mb-1">FY 2026-27 Urban Domestic Slabs</div>
+            <div class="flex justify-between"><span>0 – 150 units</span><span class="font-medium text-slate-900 dark:text-white">₹5.50 / kWh</span></div>
+            <div class="flex justify-between"><span>151 – 300 units</span><span class="font-medium text-slate-900 dark:text-white">₹6.00 / kWh</span></div>
+            <div class="flex justify-between"><span>Above 300 units</span><span class="font-medium text-slate-900 dark:text-white">₹6.50 / kWh</span></div>
+            <div class="flex justify-between border-t border-slate-200 dark:border-slate-700 pt-1.5 mt-1.5"><span>Fixed Charge</span><span class="font-medium text-slate-900 dark:text-white">₹110 / kW / mo</span></div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-7 bg-white dark:bg-[#111827] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-base font-bold text-slate-900 dark:text-white">Estimated Breakdown</h3>
+              <p class="text-xs text-slate-500 dark:text-slate-400">Based on net billable units (excludes electricity duty, meter rent, or arrears)</p>
+            </div>
+            <span id="calc-status-badge" class="text-xs font-semibold px-3 py-1 rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25">Net Import</span>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+              <div class="text-xs text-slate-500 dark:text-slate-400">Net Billable Units</div>
+              <div id="calc-net-units" class="text-xl font-bold text-slate-900 dark:text-white mt-1">0 kWh</div>
+            </div>
+            <div class="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+              <div class="text-xs text-slate-500 dark:text-slate-400">Energy Charge</div>
+              <div id="calc-energy-charge" class="text-xl font-bold text-slate-900 dark:text-white mt-1">₹0.00</div>
+            </div>
+            <div class="p-3.5 rounded-xl bg-gradient-to-br from-slate-900 to-slate-800 dark:from-amber-500 dark:to-orange-500 text-white dark:text-slate-950">
+              <div class="text-xs opacity-80 font-medium">Base Est. Bill</div>
+              <div id="calc-total-est" class="text-xl font-bold mt-1">₹0.00</div>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 uppercase tracking-wider">
+                  <th class="py-2.5 pr-4">Component / Slab</th>
+                  <th class="py-2.5 px-4 text-right">Units / Load</th>
+                  <th class="py-2.5 px-4 text-right">Rate</th>
+                  <th class="py-2.5 pl-4 text-right">Amount</th>
+                </tr>
+              </thead>
+              <tbody id="calc-breakdown-body" class="divide-y divide-slate-100 dark:divide-slate-800/70 text-slate-700 dark:text-slate-300"></tbody>
+            </table>
+          </div>
+
+          <div id="calc-compare-box" class="hidden rounded-xl p-4 text-xs sm:text-sm border"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    const STORAGE_KEY = 'kesco_solar_bills_v1';
+    const AI_SETTINGS_KEY = 'kesco_solar_ai_settings_v1';
+    const THEME_KEY = 'kesco_solar_theme_v1';
+
+    const SAMPLE_DEMO_BILLS = [
+      { id: 'demo-2026-08', month: '2026-08', consumerId: '4012345678', dueDate: '2026-09-12', importInitial: 4120, importFinal: 4610, importUnits: 490, exportInitial: 2800, exportFinal: 3145, exportUnits: 345, netExchange: 145, billAmount: 1320, fixedCharge: 440, notes: 'Demo data — monsoon month', source: 'sample' },
+      { id: 'demo-2026-09', month: '2026-09', consumerId: '4012345678', dueDate: '2026-10-11', importInitial: 4610, importFinal: 5030, importUnits: 420, exportInitial: 3145, exportFinal: 3530, exportUnits: 385, netExchange: 35, billAmount: 665, fixedCharge: 440, notes: 'Demo data — clear post-monsoon sky', source: 'sample' },
+      { id: 'demo-2026-10', month: '2026-10', consumerId: '4012345678', dueDate: '2026-11-10', importInitial: 5030, importFinal: 5340, importUnits: 310, exportInitial: 3530, exportFinal: 3920, exportUnits: 390, netExchange: -80, billAmount: 440, fixedCharge: 440, notes: 'Demo data — 80 kWh surplus carried forward', source: 'sample' },
+      { id: 'demo-2026-11', month: '2026-11', consumerId: '4012345678', dueDate: '2026-12-12', importInitial: 5340, importFinal: 5620, importUnits: 280, exportInitial: 3920, exportFinal: 4240, exportUnits: 320, netExchange: -40, billAmount: 440, fixedCharge: 440, notes: 'Demo data — 40 kWh surplus carried forward', source: 'sample' }
+    ];
+
+    const SAMPLE_RAW_BILL_TEXT = `Kanpur Electricity Supply Company Ltd. (KESCO)
+Account ID: 4012345678
+Bill Month: DEC-2026
+Due Date: 15-01-2027
+Contracted Load: 4 kW   Category: LMV-1 Urban Domestic (Net Metering)
+
+Meter Reading Details (Bi-Directional Net Meter)
+Import Meter (Grid Consumption):
+Initial Reading: 5620
+Final Reading: 5985
+Import Units Consumed: 365 kWh
+
+Export Meter (Solar Feed-in):
+Initial Reading: 4240
+Final Reading: 4510
+Export Units: 270 kWh
+
+Net Exchange / Net Billed Units: 95 kWh
+Fixed Charges: Rs. 440.00
+Energy Charges: Rs. 522.50
+Total Bill Amount Payable: Rs. 1,015.00`;
+
+    let bills = [];
+    let aiSettings = { apiKey: '', model: 'gemini-3.5-flash-lite', customModel: '', autoSave: true };
+    let backendAI = { configured: false, model: 'gemini-3.5-flash-lite' };
+    let supaClient = null;
+    let currentUser = null;
+    let realtimeSub = null;
+    let authMode = 'signin';
+    let sortKey = 'month';
+    let sortDir = 'desc';
+    let energyChartInstance = null;
+    let billChartInstance = null;
+    let confirmCallback = null;
+
+    // Safe Storage
+    function safeGet(key) {
+      try { return localStorage.getItem(key); } catch (e) { return null; }
+    }
+    function safeSet(key, val) {
+      try { localStorage.setItem(key, val); } catch (e) {}
+    }
+
+    function isSameBill(a, b) {
+      if (!a || !b) return false;
+      const ma = String(a.month || '').trim();
+      const mb = String(b.month || '').trim();
+      if (!ma || ma !== mb) return false;
+      const ca = String(a.consumerId || '').trim().toLowerCase();
+      const cb = String(b.consumerId || '').trim().toLowerCase();
+      // Same month + same account ID (or if either omits account ID) = same unique bill
+      return !ca || !cb || ca === cb;
+    }
+
+    function dedupeBills(list) {
+      const out = [];
+      for (const item of list) {
+        if (!item) continue;
+        const idx = out.findIndex(x => isSameBill(x, item));
+        if (idx === -1) {
+          out.push(item);
+        } else {
+          // Prefer non-sample over sample; otherwise keep newer/incoming record merged
+          const prev = out[idx];
+          if (prev.source === 'sample' && item.source !== 'sample') {
+            out[idx] = item;
+          } else if (item.source === 'sample' && prev.source !== 'sample') {
+            // keep real bill
+          } else {
+            out[idx] = { ...prev, ...item, id: prev.id };
+          }
+        }
+      }
+      return out;
+    }
+
+    function loadBills() {
+      try {
+        const raw = safeGet(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            const deduped = dedupeBills(parsed);
+            if (deduped.length !== parsed.length) {
+              safeSet(STORAGE_KEY, JSON.stringify(deduped));
+            }
+            return deduped;
+          }
+        }
+      } catch (e) {}
+      return SAMPLE_DEMO_BILLS.map(b => ({ ...b }));
+    }
+    function saveBills() { safeSet(STORAGE_KEY, JSON.stringify(bills)); }
+
+    function loadAISettings() {
+      try {
+        const raw = safeGet(AI_SETTINGS_KEY);
+        if (raw) {
+          const parsed = { apiKey: '', model: 'gemini-3.5-flash-lite', customModel: '', autoSave: true, ...JSON.parse(raw) };
+          if (/^gemini-2\./i.test(parsed.model)) parsed.model = 'gemini-3.5-flash-lite';
+          return parsed;
+        }
+      } catch (e) {}
+      return { apiKey: '', model: 'gemini-3.5-flash-lite', customModel: '', autoSave: true };
+    }
+    function getActiveModel() {
+      return aiSettings.model === 'custom' && aiSettings.customModel?.trim()
+        ? aiSettings.customModel.trim()
+        : (aiSettings.model || 'gemini-3.5-flash-lite');
+    }
+    function saveAISettings() { safeSet(AI_SETTINGS_KEY, JSON.stringify(aiSettings)); }
+
+    async function probeBackendAI() {
+      try {
+        const res = await fetch('/api/config', { method: 'GET' });
+        if (!res.ok) return;
+        const cfg = await res.json();
+        if (cfg.geminiConfigured) {
+          backendAI = { configured: true, model: cfg.geminiModel || 'gemini-3.5-flash-lite' };
+          updateAIStatusIndicator();
+        }
+        if (cfg.supabaseUrl && cfg.supabaseAnonKey && window.supabase) {
+          supaClient = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey);
+          document.getElementById('auth-config-note').classList.add('hidden');
+          const { data: { session } } = await supaClient.auth.getSession();
+          currentUser = session?.user || null;
+          updateSyncIndicator();
+          if (currentUser) {
+            await pullBillsFromCloud();
+            subscribeRealtime();
+          }
+          supaClient.auth.onAuthStateChange(async (_event, session) => {
+            currentUser = session?.user || null;
+            updateSyncIndicator();
+            if (currentUser) {
+              await pullBillsFromCloud();
+              subscribeRealtime();
+            } else if (realtimeSub) {
+              supaClient.removeChannel(realtimeSub);
+              realtimeSub = null;
+            }
+          });
+        } else {
+          document.getElementById('auth-config-note').classList.remove('hidden');
+        }
+      } catch (e) {}
+    }
+
+    function updateSyncIndicator() {
+      const dot = document.getElementById('sync-dot');
+      const label = document.getElementById('sync-label');
+      if (currentUser) {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981]';
+        label.textContent = 'Synced';
+        document.getElementById('auth-form').classList.add('hidden');
+        document.getElementById('auth-signedin-view').classList.remove('hidden');
+        document.getElementById('auth-user-email').textContent = currentUser.email || '';
+        document.getElementById('auth-avatar').textContent = (currentUser.email || 'U')[0].toUpperCase();
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-slate-400';
+        label.textContent = 'Sign In';
+        document.getElementById('auth-form').classList.remove('hidden');
+        document.getElementById('auth-signedin-view').classList.add('hidden');
+      }
+    }
+
+    function rowToBill(r) {
+      return {
+        id: r.id,
+        month: r.month,
+        consumerId: r.consumer_id || '',
+        dueDate: r.due_date || '',
+        importInitial: r.import_initial,
+        importFinal: r.import_final,
+        importUnits: Number(r.import_units) || 0,
+        exportInitial: r.export_initial,
+        exportFinal: r.export_final,
+        exportUnits: Number(r.export_units) || 0,
+        netExchange: Number(r.net_exchange) || 0,
+        billAmount: Number(r.bill_amount) || 0,
+        fixedCharge: r.fixed_charge,
+        notes: r.notes || '',
+        source: r.source || 'ai',
+        pdfPath: r.pdf_path || '',
+        pdfName: r.pdf_name || ''
+      };
+    }
+
+    async function pullBillsFromCloud() {
+      if (!supaClient || !currentUser) return;
+      const { data, error } = await supaClient
+        .from('kesco_bills')
+        .select('*')
+        .order('month', { ascending: false });
+      if (error) { showToast(`Cloud load error: ${error.message}`, 'error'); return; }
+      if (Array.isArray(data)) {
+        bills = dedupeBills(data.map(rowToBill));
+        saveBills();
+        renderAll();
+      }
+    }
+
+    async function pushBillToCloud(record) {
+      if (!supaClient || !currentUser || record.source === 'sample') return;
+      const payload = {
+        user_id: currentUser.id,
+        month: record.month,
+        consumer_id: (record.consumerId || '').trim(),
+        due_date: record.dueDate || '',
+        import_initial: record.importInitial,
+        import_final: record.importFinal,
+        import_units: Number(record.importUnits) || 0,
+        export_initial: record.exportInitial,
+        export_final: record.exportFinal,
+        export_units: Number(record.exportUnits) || 0,
+        net_exchange: Number(record.netExchange) || 0,
+        bill_amount: Number(record.billAmount) || 0,
+        fixed_charge: record.fixedCharge,
+        notes: record.notes || '',
+        source: record.source || 'ai',
+        pdf_path: record.pdfPath || '',
+        pdf_name: record.pdfName || '',
+        updated_at: new Date().toISOString()
+      };
+      const { data, error } = await supaClient
+        .from('kesco_bills')
+        .upsert(payload, { onConflict: 'user_id,month,consumer_id' })
+        .select()
+        .single();
+      if (error) {
+        showToast(`Cloud sync error: ${error.message}`, 'error');
+        return null;
+      }
+      return data ? rowToBill(data) : null;
+    }
+
+    async function deleteBillFromCloud(record) {
+      if (!supaClient || !currentUser || !record) return;
+      if (record.pdfPath) {
+        await supaClient.storage.from('kesco-pdfs').remove([record.pdfPath]);
+      }
+      await supaClient.from('kesco_bills').delete().eq('user_id', currentUser.id).eq('month', record.month).eq('consumer_id', (record.consumerId || '').trim());
+    }
+
+    async function uploadBillPDFToCloud(file, month) {
+      if (!supaClient || !currentUser || !file) return { pdfPath: '', pdfName: '' };
+      const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+      const path = `${currentUser.id}/${month || 'bill'}-${Date.now()}-${safeName}`;
+      const { error } = await supaClient.storage.from('kesco-pdfs').upload(path, file, {
+        contentType: file.type || 'application/pdf',
+        upsert: true
+      });
+      if (error) {
+        showToast(`PDF upload warning: ${error.message}`, 'warning');
+        return { pdfPath: '', pdfName: '' };
+      }
+      return { pdfPath: path, pdfName: file.name };
+    }
+
+    async function openCloudPDF(pdfPath) {
+      if (!supaClient || !pdfPath) return;
+      const { data, error } = await supaClient.storage.from('kesco-pdfs').createSignedUrl(pdfPath, 300);
+      if (error || !data?.signedUrl) {
+        showToast('Could not open bill file', 'error');
+        return;
+      }
+      window.open(data.signedUrl, '_blank', 'noopener');
+    }
+
+    function subscribeRealtime() {
+      if (!supaClient || !currentUser) return;
+      if (realtimeSub) supaClient.removeChannel(realtimeSub);
+      realtimeSub = supaClient
+        .channel('kesco-bills-sync')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'kesco_bills', filter: `user_id=eq.${currentUser.id}` }, () => {
+          pullBillsFromCloud();
+        })
+        .subscribe();
+    }
+
+    function hasAnyAI() {
+      return backendAI.configured || Boolean(aiSettings.apiKey && aiSettings.apiKey.trim().length > 10);
+    }
+
+    function updateAIStatusIndicator() {
+      const dot = document.getElementById('ai-status-dot');
+      const label = document.getElementById('ai-status-label');
+      if (backendAI.configured) {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981]';
+        label.textContent = 'Server AI Ready';
+      } else if (aiSettings.apiKey && aiSettings.apiKey.trim().length > 10) {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981]';
+        label.textContent = 'AI Ready';
+      } else {
+        dot.className = 'w-2 h-2 rounded-full bg-slate-400';
+        label.textContent = 'AI Setup';
+      }
+    }
+
+    // Theme Handling
+    function applyTheme(mode) {
+      const isDark = mode === 'dark';
+      document.documentElement.classList.toggle('dark', isDark);
+      const btn = document.getElementById('theme-toggle-btn');
+      if (btn) btn.innerHTML = `<i data-lucide="${isDark ? 'sun' : 'moon'}" class="w-4 h-4"></i>`;
+      safeSet(THEME_KEY, isDark ? 'dark' : 'light');
+      if (window.lucide) lucide.createIcons();
+      renderCharts();
+    }
+
+    // Toast Notification
+    function showToast(msg, type = 'success') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const colors = type === 'error'
+        ? 'bg-rose-600 text-white'
+        : type === 'warning'
+        ? 'bg-amber-500 text-slate-950 font-semibold'
+        : 'bg-slate-900 dark:bg-emerald-600 text-white';
+      el.className = `${colors} text-xs font-medium px-4 py-3 rounded-xl shadow-xl flex items-center gap-2 transition-all duration-300 border border-white/10`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 3600);
+    }
+
+    // Confirm Modal
+    function openConfirm(title, message, onConfirm) {
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-message').textContent = message;
+      confirmCallback = onConfirm;
+      const modal = document.getElementById('confirm-modal');
+      modal.classList.remove('hidden'); modal.classList.add('flex');
+    }
+    function closeConfirm() {
+      const modal = document.getElementById('confirm-modal');
+      modal.classList.add('hidden'); modal.classList.remove('flex');
+      confirmCallback = null;
+    }
+
+    // AI Settings Modal
+    function openAIModal() {
+      document.getElementById('ai-api-key').value = aiSettings.apiKey || '';
+      const sel = document.getElementById('ai-model-select');
+      const customInp = document.getElementById('ai-custom-model');
+      sel.value = aiSettings.model || 'gemini-3.5-flash-lite';
+      customInp.value = aiSettings.customModel || '';
+      customInp.classList.toggle('hidden', sel.value !== 'custom');
+      document.getElementById('ai-auto-save').checked = aiSettings.autoSave !== false;
+      const st = document.getElementById('ai-key-status');
+      if (backendAI.configured) {
+        st.className = 'text-xs rounded-xl px-3.5 py-2.5 border bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300';
+        st.textContent = `Server AI is active (model: ${backendAI.model}). Your GEMINI_API_KEY is securely hidden on the backend — visitors don't need to enter a key.`;
+        st.classList.remove('hidden');
+      } else {
+        st.classList.add('hidden');
+      }
+      const modal = document.getElementById('ai-modal');
+      modal.classList.remove('hidden'); modal.classList.add('flex');
+    }
+    function closeAIModal() {
+      const modal = document.getElementById('ai-modal');
+      modal.classList.add('hidden'); modal.classList.remove('flex');
+    }
+
+    // Tab switching
+    function switchTab(tabName) {
+      document.querySelectorAll('.nav-tab').forEach(btn => {
+        const active = btn.dataset.tab === tabName;
+        btn.classList.toggle('tab-active', active);
+        if (!active) {
+          btn.classList.add('text-slate-600', 'dark:text-slate-400');
+        } else {
+          btn.classList.remove('text-slate-600', 'dark:text-slate-400');
+        }
+      });
+      ['dashboard', 'upload', 'tariff'].forEach(name => {
+        document.getElementById(`tab-${name}`).classList.toggle('hidden', name !== tabName);
+      });
+      if (tabName === 'dashboard') renderCharts();
+      if (tabName === 'tariff') calculateTariff();
+    }
+
+    // Formatting Helpers
+    function fmtNum(n, digits = 0) {
+      const num = Number(n);
+      if (isNaN(num)) return '0';
+      return num.toLocaleString('en-IN', { maximumFractionDigits: digits });
+    }
+    function fmtINR(n) {
+      const num = Number(n);
+      if (isNaN(num)) return '₹0';
+      return '₹' + num.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+    }
+    function fmtMonthLabel(ym) {
+      if (!ym || !ym.includes('-')) return ym || '—';
+      const [y, m] = ym.split('-');
+      const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+      return months[parseInt(m, 10) - 1] ? `${months[parseInt(m, 10) - 1]} ${y}` : ym;
+    }
+
+    // Convert File to Base64
+    function fileToBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const res = String(reader.result || '');
+          const idx = res.indexOf(',');
+          resolve(idx !== -1 ? res.slice(idx + 1) : res);
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+    }
+
+    // Gemini API Extractor (supports PDF, PNG/JPG/WEBP, or raw text)
+    async function extractWithGemini({ file = null, text = '' }) {
+      const model = getActiveModel();
+
+      // Prefer secure Vercel backend proxy when configured
+      if (backendAI.configured) {
+        const body = { action: 'extract', model };
+        if (file) {
+          body.mimeType = file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
+          body.fileData = await fileToBase64(file);
+        } else if (text) {
+          body.text = text;
+        } else {
+          throw new Error('No bill file or text provided');
+        }
+
+        const resp = await fetch('/api/gemini', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data?.error || `HTTP ${resp.status}`);
+        return data.result;
+      }
+
+      const apiKey = (aiSettings.apiKey || '').trim();
+      if (!apiKey) {
+        openAIModal();
+        showToast('Add your Gemini API key first to use AI extraction', 'warning');
+        return null;
+      }
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+      const promptText = `You are an expert KESCO (Kanpur Electricity Supply Company, UP, India) net-metering solar electricity bill analyzer.
+Extract the following exact fields from this electricity bill and analyze it.
+Return ONLY a strict JSON object with these keys:
+{
+  "month": "YYYY-MM format (e.g. 2026-12), null if not found",
+  "consumerId": "account or consumer ID string, empty string if missing",
+  "dueDate": "YYYY-MM-DD format, empty string if missing",
+  "importInitial": number or null (previous/initial grid import meter reading in kWh),
+  "importFinal": number or null (current/final grid import meter reading in kWh),
+  "importUnits": number (total grid units imported/consumed; if missing compute importFinal - importInitial),
+  "exportInitial": number or null (previous/initial solar export meter reading in kWh),
+  "exportFinal": number or null (current/final solar export meter reading in kWh),
+  "exportUnits": number (total solar units exported; if missing compute exportFinal - exportInitial),
+  "netExchange": number (importUnits - exportUnits; negative means solar surplus),
+  "billAmount": number (final payable bill amount in INR),
+  "fixedCharge": number or null (fixed/demand charge in INR),
+  "confidence": "High" | "Medium" | "Low",
+  "analysisSummary": "2 concise sentences analyzing solar offset, net exchange, and payable amount.",
+  "flags": ["up to 3 short bullet strings highlighting any discrepancy, carry-forward credit, electricity duty, or reading verification tip"]
+}`;
+
+      const parts = [{ text: promptText }];
+      if (file) {
+        const mime = file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
+        const b64 = await fileToBase64(file);
+        parts.push({ inline_data: { mime_type: mime, data: b64 } });
+      } else if (text) {
+        parts.push({ text: `RAW BILL TEXT:\n${text}` });
+      } else {
+        throw new Error('No bill file or text provided');
+      }
+
+      const resp = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts }],
+          generationConfig: {
+            responseMimeType: 'application/json'
+          }
+        })
+      });
+
+      if (!resp.ok) {
+        let errDetail = `HTTP ${resp.status}`;
+        try {
+          const errJson = await resp.json();
+          if (errJson?.error?.message) errDetail = errJson.error.message;
+        } catch (e) {}
+        throw new Error(errDetail);
+      }
+
+      const data = await resp.json();
+      const rawContent = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!rawContent) throw new Error('Gemini returned an empty response');
+
+      const cleaned = rawContent.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+      return JSON.parse(cleaned);
+    }
+
+    // Portfolio AI Analyst
+    async function runPortfolioAnalysis() {
+      const apiKey = (aiSettings.apiKey || '').trim();
+      if (!backendAI.configured && !apiKey) {
+        openAIModal();
+        showToast('Add your Gemini API key to run monthly analysis', 'warning');
+        return;
+      }
+      if (bills.length === 0) {
+        return showToast('Save at least one bill first', 'warning');
+      }
+
+      const outBox = document.getElementById('portfolio-ai-output');
+      const btn = document.getElementById('run-portfolio-ai-btn');
+      btn.disabled = true;
+      btn.innerHTML = '<i data-lucide="loader-2" class="w-3.5 h-3.5 animate-spin"></i><span>Analyzing...</span>';
+      outBox.classList.remove('hidden');
+      outBox.innerHTML = '<div class="ai-shimmer h-12 rounded-xl"></div>';
+      if (window.lucide) lucide.createIcons();
+
+      try {
+        const model = getActiveModel();
+        if (backendAI.configured) {
+          const sorted = [...bills].sort((a, b) => (a.month || '').localeCompare(b.month || ''));
+          const resp = await fetch('/api/gemini', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'analyze',
+              model,
+              bills: sorted.map(b => ({
+                month: b.month, importUnits: b.importUnits, exportUnits: b.exportUnits,
+                netExchange: b.netExchange, billAmount: b.billAmount, source: b.source
+              }))
+            })
+          });
+          const data = await resp.json();
+          if (!resp.ok) throw new Error(data?.error || `HTTP ${resp.status}`);
+          outBox.innerHTML = data.html || 'No analysis returned.';
+          showToast('AI analysis updated');
+          return;
+        }
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const sorted = [...bills].sort((a, b) => (a.month || '').localeCompare(b.month || ''));
+        const prompt = `Analyze these monthly KESCO (Kanpur, UP) solar net-metering electricity bills using UPERC FY 2026-27 context (LMV-1 urban slabs: ₹5.50 for 0-150, ₹6.00 for 151-300, ₹6.50 above 300; fixed charge ₹110/kW/month; 1:1 monthly rollover credit).
+Give a concise, sharp analysis with:
+1. Overall solar offset % & net credit bank summary
+2. Any month that looks unusually high or low in import/export/bill amount
+3. One practical tip to reduce future bills or use surplus units effectively.
+Keep it brief (under 110 words), plain readable HTML paragraphs/bullet list (only <p>, <strong>, <ul>, <li> tags).
+
+DATA:
+${JSON.stringify(sorted.map(b => ({
+  month: b.month, importUnits: b.importUnits, exportUnits: b.exportUnits,
+  netExchange: b.netExchange, billAmount: b.billAmount, source: b.source
+})), null, 2)}`;
+
+        const resp = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: {} })
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        const text = data?.candidates?.[0]?.content?.parts?.[0]?.text || 'No analysis returned.';
+        outBox.innerHTML = text.replace(/```html|```/gi, '').trim();
+        showToast('AI analysis updated');
+      } catch (err) {
+        outBox.innerHTML = `<p class="text-rose-500">Analysis failed: ${err.message}</p>`;
+        showToast('Gemini analysis failed', 'error');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = '<i data-lucide="sparkles" class="w-3.5 h-3.5"></i><span>Analyze All Months</span>';
+        if (window.lucide) lucide.createIcons();
+      }
+    }
+
+    // Local Regex Fallback Parser
+    function parseBillText(raw) {
+      const text = raw.replace(/\r/g, '\n');
+      const result = {
+        consumerId: '', month: '', dueDate: '',
+        importInitial: null, importFinal: null, importUnits: null,
+        exportInitial: null, exportFinal: null, exportUnits: null,
+        billAmount: null, fixedCharge: null
+      };
+      const numClean = s => { if (!s) return null; const v = parseFloat(String(s).replace(/,/g, '')); return isNaN(v) ? null : v; };
+
+      const acctMatch = text.match(/(?:account|consumer|a\/c|acct)[\s\w.:#-]{0,18}?(\d{10,12})/i);
+      if (acctMatch) result.consumerId = acctMatch[1];
+
+      const monthMap = { jan:'01', feb:'02', mar:'03', apr:'04', may:'05', jun:'06', jul:'07', aug:'08', sep:'09', oct:'10', nov:'11', dec:'12' };
+      const mText = text.match(/(?:bill(?:ing)?\s*month|period|month)[\s:.-]*([A-Za-z]{3,9})[\s\-\/,']*(\d{4})/i);
+      if (mText && monthMap[mText[1].slice(0, 3).toLowerCase()]) {
+        result.month = `${mText[2]}-${monthMap[mText[1].slice(0, 3).toLowerCase()]}`;
+      }
+      const dueMatch = text.match(/due\s*date[\s:.-]*(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/i);
+      if (dueMatch) result.dueDate = `${dueMatch[3]}-${dueMatch[2].padStart(2, '0')}-${dueMatch[1].padStart(2, '0')}`;
+
+      const expIdx = text.search(/export\s*(?:meter|reading|solar|feed)/i);
+      const impIdx = text.search(/import\s*(?:meter|reading|grid|consump)/i);
+      let impChunk = text, expChunk = text;
+      if (impIdx !== -1 && expIdx !== -1) {
+        if (impIdx < expIdx) { impChunk = text.slice(impIdx, expIdx); expChunk = text.slice(expIdx); }
+        else { expChunk = text.slice(expIdx, impIdx); impChunk = text.slice(impIdx); }
+      }
+      if (impIdx !== -1) {
+        const i1 = impChunk.match(/(?:initial|previous|prev\.?|opening)\s*(?:import\s*)?(?:reading|rdg)?[\s:.-]*(\d+(?:,\d{3})*(?:\.\d+)?)/i);
+        const i2 = impChunk.match(/(?:final|present|current|curr\.?|closing)\s*(?:import\s*)?(?:reading|rdg)?[\s:.-]*(\d+(?:,\d{3})*(?:\.\d+)?)/i);
+        const iu = impChunk.match(/import\s*(?:units?|kwh|consumed)[\s\w:.-]{0,16}?(\d+(?:,\d{3})*(?:\.\d+)?)/i);
+        if (i1) result.importInitial = numClean(i1[1]);
+        if (i2) result.importFinal = numClean(i2[1]);
+        if (iu) result.importUnits = numClean(iu[1]);
+      }
+      if (expIdx !== -1) {
+        const e1 = expChunk.match(/(?:initial|previous|prev\.?|opening)\s*(?:export\s*)?(?:reading|rdg)?[\s:.-]*(\d+(?:,\d{3})*(?:\.\d+)?)/i);
+        const e2 = expChunk.match(/(?:final|present|current|curr\.?|closing)\s*(?:export\s*)?(?:reading|rdg)?[\s:.-]*(\d+(?:,\d{3})*(?:\.\d+)?)/i);
+        const eu = expChunk.match(/export\s*(?:units?|kwh|solar)[\s\w:.-]{0,16}?(\d+(?:,\d{3})*(?:\.\d+)?)/i);
+        if (e1) result.exportInitial = numClean(e1[1]);
+        if (e2) result.exportFinal = numClean(e2[1]);
+        if (eu) result.exportUnits = numClean(eu[1]);
+      }
+      if (result.importUnits === null && result.importFinal !== null && result.importInitial !== null) result.importUnits = +(result.importFinal - result.importInitial).toFixed(2);
+      if (result.exportUnits === null && result.exportFinal !== null && result.exportInitial !== null) result.exportUnits = +(result.exportFinal - result.exportInitial).toFixed(2);
+
+      const billMatch = text.match(/(?:total\s*bill\s*amount|amount\s*payable|net\s*payable|payable\s*amount|bill\s*amount)[\s\w:.\-]{0,20}?(?:rs\.?|₹|inr)?\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)/i);
+      if (billMatch) result.billAmount = numClean(billMatch[1]);
+      const fixedMatch = text.match(/(?:fixed|demand)\s*charges?[\s\w:.\-]{0,12}?(?:rs\.?|₹|inr)?\s*(\d+(?:,\d{3})*(?:\.\d{1,2})?)/i);
+      if (fixedMatch) result.fixedCharge = numClean(fixedMatch[1]);
+      return result;
+    }
+
+    function applyParsedToForm(parsed, sourceType) {
+      let foundCount = 0;
+      const setVal = (id, val) => {
+        if (val !== null && val !== undefined && val !== '') {
+          document.getElementById(id).value = val;
+          foundCount++;
+        }
+      };
+      setVal('field-month', parsed.month);
+      setVal('field-consumer-id', parsed.consumerId);
+      setVal('field-due-date', parsed.dueDate);
+      setVal('field-imp-init', parsed.importInitial);
+      setVal('field-imp-final', parsed.importFinal);
+      setVal('field-imp-units', parsed.importUnits);
+      setVal('field-exp-init', parsed.exportInitial);
+      setVal('field-exp-final', parsed.exportFinal);
+      setVal('field-exp-units', parsed.exportUnits);
+      setVal('field-bill-amount', parsed.billAmount);
+      setVal('field-fixed-charge', parsed.fixedCharge);
+      if (parsed.analysisSummary) {
+        setVal('field-notes', parsed.analysisSummary.slice(0, 120));
+      }
+
+      document.getElementById('field-source').value = sourceType;
+      const label = sourceType === 'ai' ? 'Gemini AI' : 'Auto-detected';
+      const impBadge = document.getElementById('badge-import');
+      const expBadge = document.getElementById('badge-export');
+      if (parsed.importInitial !== null || parsed.importFinal !== null || parsed.importUnits !== null) {
+        impBadge.textContent = label;
+        impBadge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-600 text-white';
+      }
+      if (parsed.exportInitial !== null || parsed.exportFinal !== null || parsed.exportUnits !== null) {
+        expBadge.textContent = label;
+        expBadge.className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500 text-slate-950';
+      }
+
+      // Show AI Analysis Card if provided
+      const card = document.getElementById('bill-ai-analysis-card');
+      if (parsed.analysisSummary) {
+        document.getElementById('bill-ai-confidence').textContent = `${parsed.confidence || 'High'} Confidence`;
+        document.getElementById('bill-ai-summary').textContent = parsed.analysisSummary;
+        const flagsEl = document.getElementById('bill-ai-flags');
+        flagsEl.innerHTML = '';
+        (parsed.flags || []).forEach(f => {
+          const li = document.createElement('li');
+          li.className = 'flex items-start gap-2';
+          li.innerHTML = `<span class="text-amber-500 mt-0.5">•</span><span>${f}</span>`;
+          flagsEl.appendChild(li);
+        });
+        card.classList.remove('hidden');
+      }
+
+      updateFormNetPreview();
+      return foundCount;
+    }
+
+    function upsertMonthlyBill(record) {
+      const existingIdx = bills.findIndex(b => isSameBill(b, record));
+      if (existingIdx !== -1) {
+        const prev = bills[existingIdx];
+        bills[existingIdx] = {
+          ...prev,
+          ...record,
+          id: prev.id,
+          source: record.source === 'sample' ? prev.source : record.source
+        };
+        return prev.source === 'sample' ? 'replaced demo with' : 'updated';
+      }
+      bills.push(record);
+      return 'added';
+    }
+
+    function updateFormNetPreview() {
+      const imp = parseFloat(document.getElementById('field-imp-units').value) || 0;
+      const exp = parseFloat(document.getElementById('field-exp-units').value) || 0;
+      const net = +(imp - exp).toFixed(2);
+      document.getElementById('preview-net-value').textContent = `${net > 0 ? '+' : ''}${fmtNum(net, 2)} kWh`;
+      const pill = document.getElementById('preview-net-pill');
+      if (net > 0) {
+        pill.textContent = 'Net Import (Billed)';
+        pill.className = 'px-3 py-1 rounded-full text-xs font-semibold bg-blue-500/20 text-blue-300 border border-blue-400/30';
+      } else if (net < 0) {
+        pill.textContent = `Solar Surplus (+${fmtNum(Math.abs(net), 2)} kWh credit)`;
+        pill.className = 'px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30';
+      } else {
+        pill.textContent = 'Balanced (0 Net)';
+        pill.className = 'px-3 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-300';
+      }
+    }
+
+    function resetBillForm() {
+      document.getElementById('bill-form').reset();
+      document.getElementById('field-id').value = '';
+      document.getElementById('field-source').value = 'manual';
+      document.getElementById('form-heading').textContent = '2. Review & Save Extracted Data';
+      document.getElementById('submit-btn-label').textContent = 'Save to Monthly Log';
+      document.getElementById('badge-import').textContent = 'Manual';
+      document.getElementById('badge-import').className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-500/30';
+      document.getElementById('badge-export').textContent = 'Manual';
+      document.getElementById('badge-export').className = 'text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white dark:bg-slate-900 text-amber-600 dark:text-amber-400 border border-amber-200 dark:border-amber-500/30';
+      const now = new Date();
+      document.getElementById('field-month').value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+      updateFormNetPreview();
+    }
+
+    // Unified File Upload Handler (Gemini AI first if key is set, else pdf.js fallback)
+    async function handleFileUpload(file) {
+      const statusEl = document.getElementById('parse-status');
+      const progressBox = document.getElementById('ai-progress-box');
+      const isImage = /\.(png|jpe?g|webp)$/i.test(file.name);
+      const isPDF = /\.pdf$/i.test(file.name);
+
+      // Prefer Gemini AI if key configured
+      if (hasAnyAI() && (isPDF || isImage)) {
+        statusEl.classList.add('hidden');
+        progressBox.classList.remove('hidden');
+        document.getElementById('ai-progress-text').textContent = `Gemini (${getActiveModel()}) is reading ${file.name}...`;
+        try {
+          const parsed = await extractWithGemini({ file });
+          if (!parsed) return;
+          const found = applyParsedToForm(parsed, 'ai');
+          statusEl.className = 'text-xs rounded-xl px-3.5 py-2.5 flex items-center gap-2 border bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300';
+          statusEl.textContent = `Gemini extracted ${found} field(s) from ${file.name}.`;
+          statusEl.classList.remove('hidden');
+
+          if (aiSettings.autoSave && parsed.month && parsed.billAmount !== null) {
+            const imp = Number(parsed.importUnits) || 0;
+            const exp = Number(parsed.exportUnits) || 0;
+            let cloudPdf = { pdfPath: '', pdfName: '' };
+            if (currentUser && supaClient) {
+              cloudPdf = await uploadBillPDFToCloud(file, parsed.month);
+            }
+            const rec = {
+              id: 'bill-' + Date.now(),
+              month: parsed.month,
+              consumerId: parsed.consumerId || '',
+              dueDate: parsed.dueDate || '',
+              importInitial: parsed.importInitial,
+              importFinal: parsed.importFinal,
+              importUnits: imp,
+              exportInitial: parsed.exportInitial,
+              exportFinal: parsed.exportFinal,
+              exportUnits: exp,
+              netExchange: +(imp - exp).toFixed(2),
+              billAmount: Number(parsed.billAmount) || 0,
+              fixedCharge: parsed.fixedCharge,
+              notes: parsed.analysisSummary || '',
+              source: 'ai',
+              pdfPath: cloudPdf.pdfPath,
+              pdfName: cloudPdf.pdfName
+            };
+            const action = upsertMonthlyBill(rec);
+            saveBills();
+            renderAll();
+            if (currentUser && supaClient) {
+              await pushBillToCloud(rec);
+              showToast(`Gemini ${action} ${fmtMonthLabel(parsed.month)} & synced to cloud!`);
+            } else {
+              showToast(`Gemini ${action} ${fmtMonthLabel(parsed.month)} in your monthly table!`);
+            }
+          } else {
+            showToast(`Gemini parsed ${file.name} — review and click Save`);
+          }
+        } catch (err) {
+          statusEl.className = 'text-xs rounded-xl px-3.5 py-2.5 flex items-center gap-2 border bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400';
+          statusEl.textContent = `Gemini AI error: ${err.message}. Try checking your API key or use Local Parse.`;
+          statusEl.classList.remove('hidden');
+          showToast('Gemini extraction failed', 'error');
+        } finally {
+          progressBox.classList.add('hidden');
+        }
+        return;
+      }
+
+      if (isImage && !hasAnyAI()) {
+        openAIModal();
+        showToast('Add your Gemini API key to read bill photos', 'warning');
+        return;
+      }
+
+      // Local PDF / TXT Fallback
+      statusEl.className = 'text-xs rounded-xl px-3.5 py-2.5 flex items-center gap-2 border bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300';
+      statusEl.textContent = `Reading ${file.name} locally...`;
+      statusEl.classList.remove('hidden');
+
+      try {
+        let extractedText = '';
+        if (isPDF) {
+          if (!window.pdfjsLib) throw new Error('PDF parser failed to load.');
+          const pdf = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+          const pages = [];
+          for (let i = 1; i <= pdf.numPages; i++) {
+            const page = await pdf.getPage(i);
+            const content = await page.getTextContent();
+            pages.push(content.items.map(it => it.str).join(' '));
+          }
+          extractedText = pages.join('\n');
+        } else {
+          extractedText = await file.text();
+        }
+
+        document.getElementById('raw-text-input').value = extractedText.trim();
+        if (!extractedText.trim()) {
+          statusEl.className = 'text-xs rounded-xl px-3.5 py-2.5 flex items-center gap-2 border bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300';
+          statusEl.textContent = 'No selectable text found (scanned PDF). Add a Gemini API key in AI Setup to read it automatically!';
+          return;
+        }
+        const parsed = parseBillText(extractedText);
+        const found = applyParsedToForm(parsed, isPDF ? 'pdf' : 'text');
+        statusEl.className = 'text-xs rounded-xl px-3.5 py-2.5 flex items-center gap-2 border bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300';
+        statusEl.textContent = `Local parser extracted ${found} field(s). Add a Gemini API key for higher accuracy & auto-table updates.`;
+        showToast(`Parsed ${file.name} (${found} fields)`);
+      } catch (err) {
+        statusEl.className = 'text-xs rounded-xl px-3.5 py-2.5 flex items-center gap-2 border bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400';
+        statusEl.textContent = `Error reading file: ${err.message}`;
+      }
+    }
+
+    // Dashboard Rendering
+    function renderAll() {
+      document.getElementById('demo-banner').classList.toggle('hidden', !bills.some(b => b.source === 'sample'));
+      const sortedChrono = [...bills].sort((a, b) => (a.month || '').localeCompare(b.month || ''));
+      const totalImp = sortedChrono.reduce((s, b) => s + (Number(b.importUnits) || 0), 0);
+      const totalExp = sortedChrono.reduce((s, b) => s + (Number(b.exportUnits) || 0), 0);
+      const totalBill = sortedChrono.reduce((s, b) => s + (Number(b.billAmount) || 0), 0);
+
+      let creditBank = 0;
+      sortedChrono.forEach(b => {
+        creditBank -= (Number(b.netExchange) || 0);
+        if (creditBank < 0) creditBank = 0;
+      });
+
+      const latest = sortedChrono[sortedChrono.length - 1];
+      document.getElementById('kpi-import').textContent = `${fmtNum(totalImp, 1)} kWh`;
+      document.getElementById('kpi-import-sub').textContent = `Across ${sortedChrono.length} bill(s)`;
+      document.getElementById('kpi-export').textContent = `${fmtNum(totalExp, 1)} kWh`;
+      document.getElementById('kpi-export-sub').textContent = totalImp > 0 ? `${Math.round((totalExp / totalImp) * 100)}% of grid import` : 'Sent to KESCO grid';
+      document.getElementById('kpi-bank').textContent = `${fmtNum(creditBank, 1)} kWh`;
+      document.getElementById('kpi-bank-sub').textContent = creditBank > 0 ? 'Available rollover credit' : 'No surplus banked';
+      document.getElementById('kpi-bill').textContent = fmtINR(totalBill);
+      document.getElementById('kpi-bill-sub').textContent = sortedChrono.length > 0 ? `Avg ${fmtINR(totalBill / sortedChrono.length)} / mo` : 'No bills logged';
+
+      if (latest) {
+        const net = Number(latest.netExchange) || 0;
+        document.getElementById('kpi-net').textContent = `${net > 0 ? '+' : ''}${fmtNum(net, 1)} kWh`;
+        document.getElementById('kpi-net-sub').textContent = `${fmtMonthLabel(latest.month)} · ${net < 0 ? 'Solar Surplus' : net > 0 ? 'Net Import' : 'Balanced'}`;
+      } else {
+        document.getElementById('kpi-net').textContent = '0 kWh';
+        document.getElementById('kpi-net-sub').textContent = 'No bills logged';
+      }
+
+      renderTable();
+      renderCharts();
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderTable() {
+      const q = (document.getElementById('search-input').value || '').trim().toLowerCase();
+      let filtered = bills.filter(b => !q
+        || (b.month || '').toLowerCase().includes(q)
+        || fmtMonthLabel(b.month).toLowerCase().includes(q)
+        || (b.consumerId || '').toLowerCase().includes(q)
+        || (b.notes || '').toLowerCase().includes(q)
+      );
+
+      filtered.sort((a, b) => {
+        const cmp = sortKey === 'month'
+          ? String(a[sortKey] || '').localeCompare(String(b[sortKey] || ''))
+          : (Number(a[sortKey]) || 0) - (Number(b[sortKey]) || 0);
+        return sortDir === 'asc' ? cmp : -cmp;
+      });
+
+      const tbody = document.getElementById('ledger-tbody');
+      const emptyState = document.getElementById('empty-state');
+      tbody.innerHTML = '';
+      if (filtered.length === 0) { emptyState.classList.remove('hidden'); return; }
+      emptyState.classList.add('hidden');
+
+      filtered.forEach(b => {
+        const net = Number(b.netExchange) || 0;
+        const netBadge = net < 0
+          ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">${fmtNum(net, 1)} kWh</span>`
+          : net > 0
+          ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-500/15 text-blue-600 dark:text-blue-400">+${fmtNum(net, 1)} kWh</span>`
+          : `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">0 kWh</span>`;
+
+        const badge = b.source === 'sample'
+          ? '<span class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400">Demo</span>'
+          : b.source === 'ai'
+          ? '<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">AI</span>'
+          : '';
+
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-slate-50 dark:hover:bg-slate-800/40 transition';
+        tr.innerHTML = `
+          <td class="px-4 py-3 whitespace-nowrap">
+            <div class="font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">${fmtMonthLabel(b.month)} ${badge}</div>
+            ${b.consumerId ? `<div class="text-[11px] text-slate-400">ID: ${b.consumerId}</div>` : ''}
+          </td>
+          <td class="px-4 py-3 whitespace-nowrap text-xs text-slate-600 dark:text-slate-400 font-mono">
+            ${b.importInitial != null && b.importInitial !== '' ? fmtNum(b.importInitial, 1) : '—'} → ${b.importFinal != null && b.importFinal !== '' ? fmtNum(b.importFinal, 1) : '—'}
+          </td>
+          <td class="px-4 py-3 whitespace-nowrap text-right font-semibold text-blue-600 dark:text-blue-400">${fmtNum(b.importUnits, 1)}</td>
+          <td class="px-4 py-3 whitespace-nowrap text-xs text-slate-600 dark:text-slate-400 font-mono">
+            ${b.exportInitial != null && b.exportInitial !== '' ? fmtNum(b.exportInitial, 1) : '—'} → ${b.exportFinal != null && b.exportFinal !== '' ? fmtNum(b.exportFinal, 1) : '—'}
+          </td>
+          <td class="px-4 py-3 whitespace-nowrap text-right font-semibold text-amber-600 dark:text-amber-400">${fmtNum(b.exportUnits, 1)}</td>
+          <td class="px-4 py-3 whitespace-nowrap text-right">${netBadge}</td>
+          <td class="px-4 py-3 whitespace-nowrap text-right font-bold text-slate-900 dark:text-white">${fmtINR(b.billAmount)}</td>
+          <td class="px-4 py-3 whitespace-nowrap text-right">
+            <div class="inline-flex items-center gap-1">
+              ${b.pdfPath ? `<button type="button" data-view-pdf="${b.pdfPath}" class="p-1.5 text-amber-500 hover:text-amber-400 hover:bg-amber-500/10 rounded-lg transition" title="Open synced PDF / photo"><i data-lucide="file-text" class="w-4 h-4"></i></button>` : ''}
+              <button type="button" data-edit="${b.id}" class="p-1.5 text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-slate-700 rounded-lg transition" title="Edit bill"><i data-lucide="pencil" class="w-4 h-4"></i></button>
+              <button type="button" data-delete="${b.id}" class="p-1.5 text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 rounded-lg transition" title="Delete bill"><i data-lucide="trash-2" class="w-4 h-4"></i></button>
+            </div>
+          </td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      tbody.querySelectorAll('[data-view-pdf]').forEach(btn => btn.addEventListener('click', () => openCloudPDF(btn.dataset.viewPdf)));
+      tbody.querySelectorAll('[data-edit]').forEach(btn => btn.addEventListener('click', () => editBill(btn.dataset.edit)));
+      tbody.querySelectorAll('[data-delete]').forEach(btn => btn.addEventListener('click', () => {
+        const target = bills.find(x => x.id === btn.dataset.delete);
+        if (!target) return;
+        openConfirm('Delete monthly bill?', `Remove ${fmtMonthLabel(target.month)} (${fmtINR(target.billAmount)}) from your log?`, () => {
+          bills = bills.filter(x => x.id !== target.id);
+          saveBills(); renderAll(); deleteBillFromCloud(target); showToast('Bill deleted');
+        });
+      }));
+      document.querySelectorAll('th[data-sort]').forEach(th => {
+        th.querySelector('.sort-icon').textContent = th.dataset.sort === sortKey ? (sortDir === 'asc' ? ' ↑' : ' ↓') : '';
+      });
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function editBill(id) {
+      const b = bills.find(x => x.id === id);
+      if (!b) return;
+      document.getElementById('field-id').value = b.id;
+      document.getElementById('field-source').value = b.source || 'manual';
+      document.getElementById('field-month').value = b.month || '';
+      document.getElementById('field-consumer-id').value = b.consumerId || '';
+      document.getElementById('field-due-date').value = b.dueDate || '';
+      document.getElementById('field-imp-init').value = b.importInitial ?? '';
+      document.getElementById('field-imp-final').value = b.importFinal ?? '';
+      document.getElementById('field-imp-units').value = b.importUnits ?? '';
+      document.getElementById('field-exp-init').value = b.exportInitial ?? '';
+      document.getElementById('field-exp-final').value = b.exportFinal ?? '';
+      document.getElementById('field-exp-units').value = b.exportUnits ?? '';
+      document.getElementById('field-bill-amount').value = b.billAmount ?? '';
+      document.getElementById('field-fixed-charge').value = b.fixedCharge ?? '';
+      document.getElementById('field-notes').value = b.notes || '';
+      document.getElementById('form-heading').textContent = `Edit Bill — ${fmtMonthLabel(b.month)}`;
+      document.getElementById('submit-btn-label').textContent = 'Update Bill';
+      updateFormNetPreview();
+      switchTab('upload');
+    }
+
+    function renderCharts() {
+      if (!window.Chart) return;
+      const isDark = document.documentElement.classList.contains('dark');
+      const gridColor = isDark ? 'rgba(148,163,184,0.12)' : '#f1f5f9';
+      const tickColor = isDark ? '#94a3b8' : '#64748b';
+      const sorted = [...bills].sort((a, b) => (a.month || '').localeCompare(b.month || ''));
+      const labels = sorted.map(b => fmtMonthLabel(b.month));
+
+      const ctx1 = document.getElementById('energyChart').getContext('2d');
+      if (energyChartInstance) energyChartInstance.destroy();
+      energyChartInstance = new Chart(ctx1, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            { label: 'Imported (kWh)', data: sorted.map(b => Number(b.importUnits) || 0), backgroundColor: '#3b82f6', borderRadius: 6, barPercentage: 0.72 },
+            { label: 'Solar Export (kWh)', data: sorted.map(b => Number(b.exportUnits) || 0), backgroundColor: '#f59e0b', borderRadius: 6, barPercentage: 0.72 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          plugins: { legend: { display: false }, tooltip: { mode: 'index', intersect: false } },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: tickColor } },
+            y: { beginAtZero: true, grid: { color: gridColor }, ticks: { color: tickColor, callback: v => v + ' kWh' } }
+          }
+        }
+      });
+
+      const ctx2 = document.getElementById('billChart').getContext('2d');
+      if (billChartInstance) billChartInstance.destroy();
+      billChartInstance = new Chart(ctx2, {
+        type: 'line',
+        data: {
+          labels,
+          datasets: [
+            { label: 'Bill Amount (₹)', data: sorted.map(b => Number(b.billAmount) || 0), borderColor: '#818cf8', backgroundColor: 'rgba(129,140,248,0.12)', yAxisID: 'y', tension: 0.32, fill: true, pointRadius: 4, pointBackgroundColor: '#818cf8' },
+            { label: 'Net Exchange (kWh)', data: sorted.map(b => Number(b.netExchange) || 0), borderColor: '#10b981', yAxisID: 'y1', tension: 0.32, borderDash: [4, 4], pointRadius: 4, pointBackgroundColor: '#10b981' }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { grid: { display: false }, ticks: { color: tickColor } },
+            y: { type: 'linear', position: 'left', beginAtZero: true, grid: { color: gridColor }, ticks: { color: tickColor, callback: v => '₹' + v } },
+            y1: { type: 'linear', position: 'right', grid: { drawOnChartArea: false }, ticks: { color: tickColor, callback: v => v + ' kWh' } }
+          }
+        }
+      });
+    }
+
+    // Export CSV / JSON
+    function exportCSV() {
+      if (bills.length === 0) return showToast('No bills to export', 'warning');
+      const headers = ['Month', 'Account ID', 'Due Date', 'Import Initial', 'Import Final', 'Imported Units (kWh)', 'Export Initial', 'Export Final', 'Exported Units (kWh)', 'Net Exchange (kWh)', 'Bill Amount (INR)', 'Fixed Charge (INR)', 'Source', 'Notes'];
+      const sorted = [...bills].sort((a, b) => (a.month || '').localeCompare(b.month || ''));
+      const rows = sorted.map(b => [
+        b.month, b.consumerId || '', b.dueDate || '',
+        b.importInitial ?? '', b.importFinal ?? '', b.importUnits ?? 0,
+        b.exportInitial ?? '', b.exportFinal ?? '', b.exportUnits ?? 0,
+        b.netExchange ?? 0, b.billAmount ?? 0, b.fixedCharge ?? '', b.source || 'manual',
+        `"${String(b.notes || '').replace(/"/g, '""')}"`
+      ]);
+      const blob = new Blob([[headers.join(','), ...rows.map(r => r.join(','))].join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+      a.download = `kesco-solar-bills-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); URL.revokeObjectURL(a.href);
+      showToast('CSV exported');
+    }
+
+    function exportJSON() {
+      const blob = new Blob([JSON.stringify(bills, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+      a.download = `kesco-solar-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click(); URL.revokeObjectURL(a.href);
+      showToast('JSON backup downloaded');
+    }
+
+    // Tariff Checker
+    function calculateTariff() {
+      const load = Math.max(0, parseFloat(document.getElementById('calc-load').value) || 0);
+      const imp = Math.max(0, parseFloat(document.getElementById('calc-import').value) || 0);
+      const exp = Math.max(0, parseFloat(document.getElementById('calc-export').value) || 0);
+      const actualStr = document.getElementById('calc-actual').value;
+      const actual = actualStr !== '' ? parseFloat(actualStr) : null;
+
+      const net = +(imp - exp).toFixed(2);
+      const billableUnits = Math.max(0, net);
+      const fixedCharge = load * 110;
+      const rows = [];
+      let rem = billableUnits, energyTotal = 0;
+
+      const s1 = Math.min(rem, 150);
+      if (s1 > 0) { energyTotal += s1 * 5.50; rows.push(['Energy Charge (0–150 kWh)', `${fmtNum(s1, 1)} kWh`, '₹5.50', s1 * 5.50]); rem -= s1; }
+      const s2 = Math.min(rem, 150);
+      if (s2 > 0) { energyTotal += s2 * 6.00; rows.push(['Energy Charge (151–300 kWh)', `${fmtNum(s2, 1)} kWh`, '₹6.00', s2 * 6.00]); rem -= s2; }
+      if (rem > 0) { energyTotal += rem * 6.50; rows.push(['Energy Charge (Above 300 kWh)', `${fmtNum(rem, 1)} kWh`, '₹6.50', rem * 6.50]); }
+      if (billableUnits === 0) rows.push(['Energy Charge (Net Surplus / 0)', '0 kWh', '—', 0]);
+      rows.push(['Fixed Charge (LMV-1 Urban)', `${load} kW`, '₹110.00/kW', fixedCharge]);
+
+      const estTotal = fixedCharge + energyTotal;
+      document.getElementById('calc-net-units').textContent = `${net > 0 ? '+' : ''}${fmtNum(net, 1)} kWh`;
+      document.getElementById('calc-energy-charge').textContent = fmtINR(energyTotal);
+      document.getElementById('calc-total-est').textContent = fmtINR(estTotal);
+
+      const badge = document.getElementById('calc-status-badge');
+      if (net < 0) {
+        badge.textContent = `Surplus Credit (${fmtNum(Math.abs(net), 1)} kWh rollover)`;
+        badge.className = 'text-xs font-semibold px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25';
+      } else if (net === 0) {
+        badge.textContent = 'Zero Net Consumption';
+        badge.className = 'text-xs font-semibold px-3 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300';
+      } else {
+        badge.textContent = 'Net Import Billed';
+        badge.className = 'text-xs font-semibold px-3 py-1 rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/25';
+      }
+
+      document.getElementById('calc-breakdown-body').innerHTML = rows.map(r => `
+        <tr>
+          <td class="py-2.5 pr-4 font-medium">${r[0]}</td>
+          <td class="py-2.5 px-4 text-right font-mono text-xs">${r[1]}</td>
+          <td class="py-2.5 px-4 text-right text-xs text-slate-500 dark:text-slate-400">${r[2]}</td>
+          <td class="py-2.5 pl-4 text-right font-semibold text-slate-900 dark:text-white">${fmtINR(r[3])}</td>
+        </tr>
+      `).join('');
+
+      const compareBox = document.getElementById('calc-compare-box');
+      if (actual !== null && !isNaN(actual)) {
+        const diff = +(actual - estTotal).toFixed(2);
+        compareBox.className = Math.abs(diff) <= 50 || diff < 0
+          ? 'rounded-xl p-4 text-xs sm:text-sm border bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-200'
+          : 'rounded-xl p-4 text-xs sm:text-sm border bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-200';
+        compareBox.innerHTML = Math.abs(diff) <= 50
+          ? `<strong>Close match:</strong> Actual bill (${fmtINR(actual)}) is within ${fmtINR(Math.abs(diff))} of the base estimate (${fmtINR(estTotal)}), typically electricity duty or rounding.`
+          : diff > 0
+          ? `<strong>Higher by ${fmtINR(diff)}:</strong> Check your KESCO bill for electricity duty, arrears, late payment surcharge, or meter rental.`
+          : `<strong>Lower by ${fmtINR(Math.abs(diff))}:</strong> Likely includes carried-forward solar surplus credits or an online payment rebate.`;
+      } else {
+        compareBox.classList.add('hidden');
+      }
+    }
+
+    // Boot
+    document.addEventListener('DOMContentLoaded', () => {
+      bills = loadBills();
+      aiSettings = loadAISettings();
+      applyTheme(safeGet(THEME_KEY) || 'dark');
+      updateAIStatusIndicator();
+      probeBackendAI();
+      resetBillForm();
+      renderAll();
+
+      // Theme & AI Modal
+      document.getElementById('theme-toggle-btn').addEventListener('click', () => {
+        applyTheme(document.documentElement.classList.contains('dark') ? 'light' : 'dark');
+      });
+      document.getElementById('open-ai-settings-btn').addEventListener('click', openAIModal);
+      document.getElementById('quick-ai-key-btn').addEventListener('click', openAIModal);
+      document.getElementById('ai-modal-close').addEventListener('click', closeAIModal);
+      document.getElementById('ai-modal-cancel').addEventListener('click', closeAIModal);
+      document.getElementById('toggle-key-vis').addEventListener('click', () => {
+        const inp = document.getElementById('ai-api-key');
+        inp.type = inp.type === 'password' ? 'text' : 'password';
+      });
+      document.getElementById('ai-model-select').addEventListener('change', (e) => {
+        document.getElementById('ai-custom-model').classList.toggle('hidden', e.target.value !== 'custom');
+      });
+      document.getElementById('ai-save-settings-btn').addEventListener('click', () => {
+        aiSettings.apiKey = document.getElementById('ai-api-key').value.trim();
+        aiSettings.model = document.getElementById('ai-model-select').value;
+        aiSettings.customModel = document.getElementById('ai-custom-model').value.trim();
+        aiSettings.autoSave = document.getElementById('ai-auto-save').checked;
+        saveAISettings();
+        updateAIStatusIndicator();
+        closeAIModal();
+        showToast(aiSettings.apiKey ? `Saved! Active model: ${getActiveModel()}` : 'Settings updated (no API key)');
+      });
+      document.getElementById('ai-clear-key-btn').addEventListener('click', () => {
+        aiSettings.apiKey = '';
+        saveAISettings();
+        document.getElementById('ai-api-key').value = '';
+        updateAIStatusIndicator();
+        showToast('API key removed');
+      });
+
+      // Tabs & Buttons
+      document.querySelectorAll('.nav-tab').forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
+      document.getElementById('empty-add-btn').addEventListener('click', () => switchTab('upload'));
+      document.getElementById('confirm-cancel-btn').addEventListener('click', closeConfirm);
+      document.getElementById('confirm-ok-btn').addEventListener('click', () => { if (confirmCallback) confirmCallback(); closeConfirm(); });
+      document.getElementById('run-portfolio-ai-btn').addEventListener('click', runPortfolioAnalysis);
+
+      document.getElementById('clear-demo-btn').addEventListener('click', () => {
+        openConfirm('Clear demo bills?', 'Remove the sample demo months so only your real KESCO bills remain?', () => {
+          bills = bills.filter(b => b.source !== 'sample');
+          saveBills(); renderAll(); showToast('Demo data cleared');
+        });
+      });
+
+      // Search & Sort
+      document.getElementById('search-input').addEventListener('input', renderTable);
+      document.querySelectorAll('th[data-sort]').forEach(th => {
+        th.addEventListener('click', () => {
+          const key = th.dataset.sort;
+          if (sortKey === key) sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+          else { sortKey = key; sortDir = 'desc'; }
+          renderTable();
+        });
+      });
+
+      // Export / Import
+      document.getElementById('export-csv-btn').addEventListener('click', exportCSV);
+      document.getElementById('export-json-btn').addEventListener('click', exportJSON);
+      document.getElementById('import-json-input').addEventListener('change', async (e) => {
+        const file = e.target.files[0]; if (!file) return;
+        try {
+          const data = JSON.parse(await file.text());
+          if (!Array.isArray(data)) throw new Error('Invalid JSON');
+          const deduped = dedupeBills(data);
+          bills = deduped; saveBills(); renderAll();
+          showToast(deduped.length < data.length
+            ? `Restored ${deduped.length} unique bill(s) (${data.length - deduped.length} duplicate(s) merged)`
+            : `Restored ${deduped.length} bill(s)`);
+        } catch (err) { showToast('Invalid backup file', 'error'); }
+        e.target.value = '';
+      });
+
+      // Upload Dropzone
+      const dropZone = document.getElementById('drop-zone');
+      const fileInput = document.getElementById('file-input');
+      dropZone.addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', e => { if (e.target.files[0]) handleFileUpload(e.target.files[0]); e.target.value = ''; });
+      ['dragenter', 'dragover'].forEach(evt => dropZone.addEventListener(evt, e => { e.preventDefault(); dropZone.classList.add('drop-active'); }));
+      ['dragleave', 'drop'].forEach(evt => dropZone.addEventListener(evt, e => { e.preventDefault(); dropZone.classList.remove('drop-active'); }));
+      dropZone.addEventListener('drop', e => { if (e.dataTransfer.files[0]) handleFileUpload(e.dataTransfer.files[0]); });
+
+      // Text Extraction Buttons
+      document.getElementById('load-sample-text-btn').addEventListener('click', () => {
+        document.getElementById('raw-text-input').value = SAMPLE_RAW_BILL_TEXT;
+        const found = applyParsedToForm(parseBillText(SAMPLE_RAW_BILL_TEXT), 'text');
+        showToast(`Loaded sample & extracted ${found} fields`);
+      });
+      document.getElementById('parse-text-btn').addEventListener('click', () => {
+        const raw = document.getElementById('raw-text-input').value.trim();
+        if (!raw) return showToast('Paste bill text first', 'warning');
+        const found = applyParsedToForm(parseBillText(raw), 'text');
+        showToast(`Local parser extracted ${found} field(s)`);
+      });
+      document.getElementById('ai-parse-text-btn').addEventListener('click', async () => {
+        const raw = document.getElementById('raw-text-input').value.trim();
+        if (!raw) return showToast('Paste bill text first', 'warning');
+        const progressBox = document.getElementById('ai-progress-box');
+        progressBox.classList.remove('hidden');
+        document.getElementById('ai-progress-text').textContent = `Gemini (${getActiveModel()}) is extracting & analyzing...`;
+        try {
+          const parsed = await extractWithGemini({ text: raw });
+          if (!parsed) return;
+          const found = applyParsedToForm(parsed, 'ai');
+          if (aiSettings.autoSave && parsed.month && parsed.billAmount !== null) {
+            const imp = Number(parsed.importUnits) || 0, exp = Number(parsed.exportUnits) || 0;
+            const action = upsertMonthlyBill({
+              id: 'bill-' + Date.now(), month: parsed.month, consumerId: parsed.consumerId || '',
+              dueDate: parsed.dueDate || '', importInitial: parsed.importInitial, importFinal: parsed.importFinal,
+              importUnits: imp, exportInitial: parsed.exportInitial, exportFinal: parsed.exportFinal,
+              exportUnits: exp, netExchange: +(imp - exp).toFixed(2), billAmount: Number(parsed.billAmount) || 0,
+              fixedCharge: parsed.fixedCharge, notes: parsed.analysisSummary || '', source: 'ai'
+            });
+            saveBills(); renderAll();
+            showToast(`Gemini ${action} ${fmtMonthLabel(parsed.month)} in your table!`);
+          } else {
+            showToast(`Gemini extracted ${found} field(s)`);
+          }
+        } catch (err) {
+          showToast(`Gemini error: ${err.message}`, 'error');
+        } finally {
+          progressBox.classList.add('hidden');
+        }
+      });
+
+      // Sync Initial/Final Readings
+      const syncUnits = (iId, fId, uId) => {
+        const i = parseFloat(document.getElementById(iId).value);
+        const f = parseFloat(document.getElementById(fId).value);
+        if (!isNaN(i) && !isNaN(f) && f >= i) {
+          document.getElementById(uId).value = +(f - i).toFixed(2);
+          updateFormNetPreview();
+        }
+      };
+      ['field-imp-init', 'field-imp-final'].forEach(id => document.getElementById(id).addEventListener('input', () => syncUnits('field-imp-init', 'field-imp-final', 'field-imp-units')));
+      ['field-exp-init', 'field-exp-final'].forEach(id => document.getElementById(id).addEventListener('input', () => syncUnits('field-exp-init', 'field-exp-final', 'field-exp-units')));
+      ['field-imp-units', 'field-exp-units'].forEach(id => document.getElementById(id).addEventListener('input', updateFormNetPreview));
+      document.getElementById('reset-form-btn').addEventListener('click', resetBillForm);
+
+      // Save Form
+      document.getElementById('bill-form').addEventListener('submit', e => {
+        e.preventDefault();
+        const existingId = document.getElementById('field-id').value;
+        const month = document.getElementById('field-month').value;
+        const impUnits = parseFloat(document.getElementById('field-imp-units').value) || 0;
+        const expUnits = parseFloat(document.getElementById('field-exp-units').value) || 0;
+        const record = {
+          id: existingId || 'bill-' + Date.now(), month,
+          consumerId: document.getElementById('field-consumer-id').value.trim(),
+          dueDate: document.getElementById('field-due-date').value,
+          importInitial: document.getElementById('field-imp-init').value !== '' ? parseFloat(document.getElementById('field-imp-init').value) : null,
+          importFinal: document.getElementById('field-imp-final').value !== '' ? parseFloat(document.getElementById('field-imp-final').value) : null,
+          importUnits: impUnits,
+          exportInitial: document.getElementById('field-exp-init').value !== '' ? parseFloat(document.getElementById('field-exp-init').value) : null,
+          exportFinal: document.getElementById('field-exp-final').value !== '' ? parseFloat(document.getElementById('field-exp-final').value) : null,
+          exportUnits: expUnits,
+          netExchange: +(impUnits - expUnits).toFixed(2),
+          billAmount: parseFloat(document.getElementById('field-bill-amount').value) || 0,
+          fixedCharge: document.getElementById('field-fixed-charge').value !== '' ? parseFloat(document.getElementById('field-fixed-charge').value) : null,
+          notes: document.getElementById('field-notes').value.trim(),
+          source: document.getElementById('field-source').value || 'manual'
+        };
+
+        if (existingId) {
+          const idx = bills.findIndex(b => b.id === existingId);
+          if (idx !== -1) {
+            bills[idx] = { ...record, source: record.source === 'sample' ? 'manual' : record.source };
+          }
+          bills = dedupeBills(bills);
+          showToast(`Updated ${fmtMonthLabel(month)}`);
+        } else {
+          const action = upsertMonthlyBill(record);
+          showToast(action === 'added'
+            ? `Saved ${fmtMonthLabel(month)} to monthly log`
+            : `Updated existing ${fmtMonthLabel(month)} row (no duplicate created)`);
+        }
+        saveBills(); pushBillToCloud(record); resetBillForm(); renderAll(); switchTab('dashboard');
+      });
+
+      // Tariff Inputs
+      ['calc-load', 'calc-import', 'calc-export', 'calc-actual'].forEach(id => document.getElementById(id).addEventListener('input', calculateTariff));
+      document.getElementById('use-latest-btn').addEventListener('click', () => {
+        const sorted = [...bills].sort((a, b) => (a.month || '').localeCompare(b.month || ''));
+        const latest = sorted[sorted.length - 1];
+        if (!latest) return showToast('No saved bills yet', 'warning');
+        document.getElementById('calc-import').value = latest.importUnits || 0;
+        document.getElementById('calc-export').value = latest.exportUnits || 0;
+        document.getElementById('calc-actual').value = latest.billAmount || '';
+        calculateTariff();
+        showToast(`Loaded ${fmtMonthLabel(latest.month)} bill`);
+      });
+
+
+      // Cloud Sync Auth Modal
+      const openAuth = () => { const m = document.getElementById('auth-modal'); m.classList.remove('hidden'); m.classList.add('flex'); };
+      const closeAuth = () => { const m = document.getElementById('auth-modal'); m.classList.add('hidden'); m.classList.remove('flex'); };
+      document.getElementById('open-auth-btn').addEventListener('click', openAuth);
+      document.getElementById('auth-modal-close').addEventListener('click', closeAuth);
+      document.getElementById('auth-mode-signin').addEventListener('click', () => {
+        authMode = 'signin';
+        document.getElementById('auth-mode-signin').className = 'py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm';
+        document.getElementById('auth-mode-signup').className = 'py-1.5 text-xs font-semibold rounded-lg text-slate-500 dark:text-slate-400';
+        document.getElementById('auth-submit-btn').textContent = 'Sign In & Sync';
+      });
+      document.getElementById('auth-mode-signup').addEventListener('click', () => {
+        authMode = 'signup';
+        document.getElementById('auth-mode-signup').className = 'py-1.5 text-xs font-semibold rounded-lg bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm';
+        document.getElementById('auth-mode-signin').className = 'py-1.5 text-xs font-semibold rounded-lg text-slate-500 dark:text-slate-400';
+        document.getElementById('auth-submit-btn').textContent = 'Create Account';
+      });
+      document.getElementById('auth-form').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const errBox = document.getElementById('auth-error-msg');
+        errBox.classList.add('hidden');
+        if (!supaClient) {
+          errBox.textContent = 'Supabase is not configured on Vercel yet. Add SUPABASE_URL & SUPABASE_ANON_KEY.';
+          errBox.classList.remove('hidden');
+          return;
+        }
+        const email = document.getElementById('auth-email').value.trim();
+        const password = document.getElementById('auth-password').value;
+        try {
+          const resp = authMode === 'signup'
+            ? await supaClient.auth.signUp({ email, password })
+            : await supaClient.auth.signInWithPassword({ email, password });
+          if (resp.error) throw resp.error;
+          showToast(authMode === 'signup' ? 'Account created! Check email or sign in.' : 'Signed in — syncing bills!');
+          if (resp.data?.session) closeAuth();
+        } catch (err) {
+          errBox.textContent = err.message || 'Authentication failed';
+          errBox.classList.remove('hidden');
+        }
+      });
+      document.getElementById('auth-force-sync-btn').addEventListener('click', async () => {
+        await pullBillsFromCloud();
+        showToast('Synced with cloud!');
+      });
+      document.getElementById('auth-signout-btn').addEventListener('click', async () => {
+        if (supaClient) await supaClient.auth.signOut();
+        closeAuth();
+        showToast('Signed out');
+      });
+
+      if (window.lucide) lucide.createIcons();
+    });
+    window.addEventListener('load', () => {
+      if (window.lucide) lucide.createIcons();
+    });
+  </script>
+</body>
+</html>
