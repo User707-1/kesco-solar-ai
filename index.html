@@ -1557,13 +1557,6 @@ ${JSON.stringify(sorted.map(b => ({
           if (aiSettings.autoSave && parsed.month && parsed.billAmount !== null) {
             const imp = Number(parsed.importUnits) || 0;
             const exp = Number(parsed.exportUnits) || 0;
-            let cloudPdf = { pdfPath: '', pdfName: '' };
-            if (currentUser && supaClient) {
-              progressText.textContent = `Saving ${file.name} & syncing readings to cloud...`;
-              cloudPdf = await uploadBillPDFToCloud(file, parsed.month);
-            } else {
-              progressBox.classList.add('hidden');
-            }
             const rec = {
               id: 'bill-' + Date.now(),
               month: parsed.month,
@@ -1580,17 +1573,30 @@ ${JSON.stringify(sorted.map(b => ({
               fixedCharge: parsed.fixedCharge,
               notes: parsed.analysisSummary || '',
               source: 'ai',
-              pdfPath: cloudPdf.pdfPath,
-              pdfName: cloudPdf.pdfName
+              pdfPath: '',
+              pdfName: file.name
             };
+            // 1. Update local table & UI INSTANTLY (don't block on PDF upload)
             const action = upsertMonthlyBill(rec);
             saveBills();
             renderAll();
+            progressBox.classList.add('hidden');
+            showToast(`Gemini ${action} ${fmtMonthLabel(parsed.month)}!`);
+
+            // 2. Sync row first (fast JSON), then attach PDF file in background
             if (currentUser && supaClient) {
-              await pushBillToCloud(rec);
-              showToast(`Gemini ${action} ${fmtMonthLabel(parsed.month)} & synced to cloud!`);
-            } else {
-              showToast(`Gemini ${action} ${fmtMonthLabel(parsed.month)} in your monthly table!`);
+              pushBillToCloud(rec).then(() => {
+                uploadBillPDFToCloud(file, parsed.month).then(async (cloudPdf) => {
+                  if (cloudPdf && cloudPdf.pdfPath) {
+                    const updated = { ...rec, pdfPath: cloudPdf.pdfPath, pdfName: cloudPdf.pdfName };
+                    upsertMonthlyBill(updated);
+                    saveBills();
+                    renderAll();
+                    await pushBillToCloud(updated);
+                    showToast(`PDF attached & synced for ${fmtMonthLabel(parsed.month)}`);
+                  }
+                });
+              });
             }
           } else {
             showToast(`Gemini parsed ${file.name} — review and click Save`);
