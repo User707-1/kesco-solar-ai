@@ -965,15 +965,28 @@ Total Bill Amount Payable: Rs. 1,015.00`;
 
     async function pullBillsFromCloud() {
       if (!supaClient || !currentUser) return;
+      const pendingLocal = bills.filter(b => b && b._pendingSync && b.source !== 'sample');
       const { data, error } = await supaClient
         .from('kesco_bills')
         .select('*')
         .order('month', { ascending: false });
       if (error) { showToast(`Cloud load error: ${error.message}`, 'error'); return; }
       if (Array.isArray(data)) {
-        bills = dedupeBills(data.map(rowToBill));
+        const cloudBills = data.map(rowToBill);
+        // Keep any unsynced local bills so a fast refresh NEVER deletes them
+        bills = dedupeBills([...cloudBills, ...pendingLocal]);
         saveBills();
         renderAll();
+        // Retry syncing pending local bills in background
+        for (const p of pendingLocal) {
+          const ok = await pushBillToCloud(p);
+          if (ok) {
+            upsertMonthlyBill(ok);
+            saveBills();
+            renderAll();
+            showToast(`Synced ${fmtMonthLabel(ok.month)} to cloud!`);
+          }
+        }
       }
     }
 
@@ -1016,17 +1029,17 @@ Total Bill Amount Payable: Rs. 1,015.00`;
         updated_at: new Date().toISOString()
       };
       try {
-        const { data, error } = await supaClient
+        const { error } = await supaClient
           .from('kesco_bills')
-          .upsert(payload, { onConflict: 'user_id,month,consumer_id' })
-          .select()
-          .single();
+          .upsert(payload, { onConflict: 'user_id,month,consumer_id' });
         if (error) {
+          console.error('Supabase upsert error:', error);
           showToast(`Cloud sync error: ${error.message}`, 'error');
           return null;
         }
-        return data ? rowToBill(data) : null;
+        return { ...record, _pendingSync: false };
       } catch (err) {
+        console.error('Supabase upsert exception:', err);
         showToast(`Cloud sync failed: ${err.message || 'network error'}`, 'error');
         return null;
       }
@@ -1604,14 +1617,15 @@ ${JSON.stringify(sorted.map(b => ({
               notes: parsed.analysisSummary || '',
               source: 'ai',
               pdfPath: '',
-              pdfName: file.name
+              pdfName: file.name,
+              _pendingSync: true
             };
             // 1. Update local table & UI INSTANTLY (don't block on PDF upload)
             const action = upsertMonthlyBill(rec);
             saveBills();
             renderAll();
             progressBox.classList.add('hidden');
-            showToast(`Gemini ${action} ${fmtMonthLabel(parsed.month)}!`);
+            showToast(`Gemini ${action} ${fmtMonthLabel(parsed.month)} — syncing to cloud...`);
 
             // 2. Sync tiny JSON row FIRST (fast & verified), then attach PDF in background
             if (supaClient) {
@@ -2152,7 +2166,8 @@ ${JSON.stringify(sorted.map(b => ({
           billAmount: parseFloat(document.getElementById('field-bill-amount').value) || 0,
           fixedCharge: document.getElementById('field-fixed-charge').value !== '' ? parseFloat(document.getElementById('field-fixed-charge').value) : null,
           notes: document.getElementById('field-notes').value.trim(),
-          source: document.getElementById('field-source').value || 'manual'
+          source: document.getElementById('field-source').value || 'manual',
+          _pendingSync: true
         };
 
         if (existingId) {
@@ -2170,7 +2185,11 @@ ${JSON.stringify(sorted.map(b => ({
         }
         saveBills();
         pushBillToCloud(record).then((saved) => {
-          if (saved) showToast(`Synced ${fmtMonthLabel(saved.month)} to cloud!`);
+          if (saved) {
+            upsertMonthlyBill(saved);
+            saveBills();
+            showToast(`Synced ${fmtMonthLabel(saved.month)} to cloud!`);
+          }
         });
         resetBillForm(); renderAll(); switchTab('dashboard');
       });
