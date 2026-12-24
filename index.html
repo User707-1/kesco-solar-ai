@@ -977,38 +977,59 @@ Total Bill Amount Payable: Rs. 1,015.00`;
       }
     }
 
+    function toNumOrNull(v) {
+      if (v === null || v === undefined || v === '') return null;
+      const n = Number(String(v).replace(/,/g, '').trim());
+      return Number.isFinite(n) ? n : null;
+    }
+
     async function pushBillToCloud(record) {
-      if (!supaClient || !currentUser || record.source === 'sample') return;
+      if (!supaClient || record.source === 'sample') return null;
+      let user = currentUser;
+      if (!user) {
+        try {
+          const { data: { session } } = await supaClient.auth.getSession();
+          user = session?.user || null;
+          if (user) { currentUser = user; updateSyncIndicator(); }
+        } catch (e) {}
+      }
+      if (!user) return null;
+
       const payload = {
-        user_id: currentUser.id,
-        month: record.month,
-        consumer_id: (record.consumerId || '').trim(),
-        due_date: record.dueDate || '',
-        import_initial: record.importInitial,
-        import_final: record.importFinal,
-        import_units: Number(record.importUnits) || 0,
-        export_initial: record.exportInitial,
-        export_final: record.exportFinal,
-        export_units: Number(record.exportUnits) || 0,
-        net_exchange: Number(record.netExchange) || 0,
-        bill_amount: Number(record.billAmount) || 0,
-        fixed_charge: record.fixedCharge,
-        notes: record.notes || '',
-        source: record.source || 'ai',
-        pdf_path: record.pdfPath || '',
-        pdf_name: record.pdfName || '',
+        user_id: user.id,
+        month: String(record.month || '').trim(),
+        consumer_id: String(record.consumerId || '').trim(),
+        due_date: String(record.dueDate || '').trim(),
+        import_initial: toNumOrNull(record.importInitial),
+        import_final: toNumOrNull(record.importFinal),
+        import_units: toNumOrNull(record.importUnits) ?? 0,
+        export_initial: toNumOrNull(record.exportInitial),
+        export_final: toNumOrNull(record.exportFinal),
+        export_units: toNumOrNull(record.exportUnits) ?? 0,
+        net_exchange: toNumOrNull(record.netExchange) ?? 0,
+        bill_amount: toNumOrNull(record.billAmount) ?? 0,
+        fixed_charge: toNumOrNull(record.fixedCharge),
+        notes: String(record.notes || ''),
+        source: String(record.source || 'ai'),
+        pdf_path: String(record.pdfPath || ''),
+        pdf_name: String(record.pdfName || ''),
         updated_at: new Date().toISOString()
       };
-      const { data, error } = await supaClient
-        .from('kesco_bills')
-        .upsert(payload, { onConflict: 'user_id,month,consumer_id' })
-        .select()
-        .single();
-      if (error) {
-        showToast(`Cloud sync error: ${error.message}`, 'error');
+      try {
+        const { data, error } = await supaClient
+          .from('kesco_bills')
+          .upsert(payload, { onConflict: 'user_id,month,consumer_id' })
+          .select()
+          .single();
+        if (error) {
+          showToast(`Cloud sync error: ${error.message}`, 'error');
+          return null;
+        }
+        return data ? rowToBill(data) : null;
+      } catch (err) {
+        showToast(`Cloud sync failed: ${err.message || 'network error'}`, 'error');
         return null;
       }
-      return data ? rowToBill(data) : null;
     }
 
     async function deleteBillFromCloud(record) {
@@ -1592,20 +1613,30 @@ ${JSON.stringify(sorted.map(b => ({
             progressBox.classList.add('hidden');
             showToast(`Gemini ${action} ${fmtMonthLabel(parsed.month)}!`);
 
-            // 2. Sync row first (fast JSON), then attach PDF file in background
-            if (currentUser && supaClient) {
-              pushBillToCloud(rec).then(() => {
+            // 2. Sync tiny JSON row FIRST (fast & verified), then attach PDF in background
+            if (supaClient) {
+              const savedRow = await pushBillToCloud(rec);
+              if (savedRow) {
+                upsertMonthlyBill(savedRow);
+                saveBills();
+                renderAll();
+                showToast(`Synced ${fmtMonthLabel(parsed.month)} to cloud!`);
+                // Background PDF upload (doesn't block saving the monthly row)
                 uploadBillPDFToCloud(file, parsed.month).then(async (cloudPdf) => {
                   if (cloudPdf && cloudPdf.pdfPath) {
-                    const updated = { ...rec, pdfPath: cloudPdf.pdfPath, pdfName: cloudPdf.pdfName };
-                    upsertMonthlyBill(updated);
-                    saveBills();
-                    renderAll();
-                    await pushBillToCloud(updated);
-                    showToast(`PDF attached & synced for ${fmtMonthLabel(parsed.month)}`);
+                    const updated = { ...savedRow, pdfPath: cloudPdf.pdfPath, pdfName: cloudPdf.pdfName };
+                    const savedWithPdf = await pushBillToCloud(updated);
+                    if (savedWithPdf) {
+                      upsertMonthlyBill(savedWithPdf);
+                      saveBills();
+                      renderAll();
+                      showToast(`PDF attached & synced for ${fmtMonthLabel(parsed.month)}`);
+                    }
                   }
+                }).catch((e) => {
+                  showToast(`PDF upload failed: ${e.message || 'try again'}`, 'warning');
                 });
-              });
+              }
             }
           } else {
             showToast(`Gemini parsed ${file.name} — review and click Save`);
@@ -2137,7 +2168,11 @@ ${JSON.stringify(sorted.map(b => ({
             ? `Saved ${fmtMonthLabel(month)} to monthly log`
             : `Updated existing ${fmtMonthLabel(month)} row (no duplicate created)`);
         }
-        saveBills(); pushBillToCloud(record); resetBillForm(); renderAll(); switchTab('dashboard');
+        saveBills();
+        pushBillToCloud(record).then((saved) => {
+          if (saved) showToast(`Synced ${fmtMonthLabel(saved.month)} to cloud!`);
+        });
+        resetBillForm(); renderAll(); switchTab('dashboard');
       });
 
       // Tariff Inputs
