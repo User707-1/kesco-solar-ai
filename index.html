@@ -140,7 +140,7 @@
           </div>
           <div>
             <h3 class="text-base font-bold text-slate-900 dark:text-white">Gemini AI Settings</h3>
-            <p class="text-xs text-slate-500 dark:text-slate-400">Stored locally in your browser only</p>
+            <p id="ai-modal-subtitle" class="text-xs text-slate-500 dark:text-slate-400">Stored locally in your browser only</p>
           </div>
         </div>
         <button id="ai-modal-close" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition">
@@ -149,7 +149,7 @@
       </div>
 
       <div class="p-6 space-y-4">
-        <div>
+        <div id="ai-key-section">
           <label for="ai-api-key" class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Gemini API Key</label>
           <div class="relative">
             <input id="ai-api-key" type="password" placeholder="AIzaSy..." class="w-full pr-10 pl-3.5 py-2.5 text-sm bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl focus:outline-none focus:ring-2 focus:ring-amber-500 text-slate-900 dark:text-white font-mono">
@@ -1053,15 +1053,31 @@ Total Bill Amount Payable: Rs. 1,015.00`;
     function updateAIStatusIndicator() {
       const dot = document.getElementById('ai-status-dot');
       const label = document.getElementById('ai-status-label');
+      const quickBtn = document.getElementById('quick-ai-key-btn');
+      const keySec = document.getElementById('ai-key-section');
+      const clearBtn = document.getElementById('ai-clear-key-btn');
+      const subtitle = document.getElementById('ai-modal-subtitle');
       if (backendAI.configured) {
         dot.className = 'w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981]';
         label.textContent = 'Server AI Ready';
+        if (quickBtn) quickBtn.classList.add('hidden');
+        if (keySec) keySec.classList.add('hidden');
+        if (clearBtn) clearBtn.classList.add('hidden');
+        if (subtitle) subtitle.textContent = 'Connected via secure Vercel backend';
       } else if (aiSettings.apiKey && aiSettings.apiKey.trim().length > 10) {
         dot.className = 'w-2 h-2 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981]';
         label.textContent = 'AI Ready';
+        if (quickBtn) quickBtn.classList.remove('hidden');
+        if (keySec) keySec.classList.remove('hidden');
+        if (clearBtn) clearBtn.classList.remove('hidden');
+        if (subtitle) subtitle.textContent = 'Stored locally in your browser only';
       } else {
         dot.className = 'w-2 h-2 rounded-full bg-slate-400';
         label.textContent = 'AI Setup';
+        if (quickBtn) quickBtn.classList.remove('hidden');
+        if (keySec) keySec.classList.remove('hidden');
+        if (clearBtn) clearBtn.classList.remove('hidden');
+        if (subtitle) subtitle.textContent = 'Stored locally in your browser only';
       }
     }
 
@@ -1951,7 +1967,7 @@ ${JSON.stringify(sorted.map(b => ({
         saveAISettings();
         updateAIStatusIndicator();
         closeAIModal();
-        showToast(aiSettings.apiKey ? `Saved! Active model: ${getActiveModel()}` : 'Settings updated (no API key)');
+        showToast((backendAI.configured || aiSettings.apiKey) ? `Saved! Active model: ${getActiveModel()}` : 'Settings updated (no API key)');
       });
       document.getElementById('ai-clear-key-btn').addEventListener('click', () => {
         aiSettings.apiKey = '';
